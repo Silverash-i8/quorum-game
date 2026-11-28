@@ -51,7 +51,9 @@ const Kit = (() => {
     });
   }
   async function hostCmd(cmd, extra) {
-    if (busy) return; busy = true; error = '';
+    if (busy) return;
+    if (cmd === 'end' && !window.confirm('End this game for everyone? Results will use completed quarters only.')) return;
+    busy = true; error = '';
     if (cmd === 'new') { store.del('kit.host.' + game); S = null; await newRoom(); startHostPoll(); busy = false; return draw(); }
     const r = await api('POST', '/api/rooms/' + H.code + '/host', Object.assign({ key: H.key, cmd }, extra || {}));
     busy = false; if (!r.ok) { error = r.error; draw(); }
@@ -84,7 +86,8 @@ const Kit = (() => {
       foot = '<div class="footbar">' + (error ? '<div class="error">' + esc(error) + '</div>' : '') + '<div class="grow soft">' + (s.decision ? 'Waiting for ' + s.players.filter((p) => !p.done).map((p) => esc(p.name)).join(', ') : '') + '</div>' +
         (s.decision && deadline ? '<div class="timer" id="k-timer"></div>' : '') +
         (final ? '<a class="btn ghost" href="/api/rooms/' + s.code + '/report.csv?key=' + H.key + '">Download the game report</a><button class="btn" data-cmd="new">Host a new game</button>'
-          : '<button class="btn' + (s.decision ? ' ghost' : '') + '" data-cmd="continue">' + (s.decision ? 'Close this round now' : esc((G.nextLabel && G.nextLabel(s)) || 'Continue')) + '</button>') + '</div>';
+          : (s.decision || (!s.result?.lost && s.quarter < s.quarters) ? '<button class="btn ghost" data-cmd="end">End game</button>' : '') +
+            '<button class="btn' + (s.decision ? ' ghost' : '') + '" data-cmd="continue">' + (s.decision ? 'Close this round now' : esc((G.nextLabel && G.nextLabel(s)) || 'Continue')) + '</button>') + '</div>';
     }
     return '<div class="host-wrap">' + top + main + foot + '</div>';
   }

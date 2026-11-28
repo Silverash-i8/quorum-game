@@ -157,6 +157,10 @@ function create(opts) {
       const E = eng(r), B = botsOf(r); let a = { ok: true };
       if (body.cmd === 'start') a = E.start(r.g);
       else if (body.cmd === 'continue') a = E.advance(r.g);
+      else if (body.cmd === 'end') {
+        if (r.g.phase === 'final') return { skip: true };
+        a = E.end(r.g);
+      }
       else if (body.cmd === 'addBot') {
         const style = B.STYLES.includes(body.style) ? body.style : B.STYLES[r.g.players.filter((p) => p.bot).length % B.STYLES.length];
         let name = B.NAMES[style], n = 2; while (r.g.players.some((p) => p.name === name)) name = B.NAMES[style] + ' ' + n++;

@@ -230,7 +230,7 @@ function resolveVote(g, subs) {
   if (lost) g.lost = lost;
   g.phase = 'result';
 }
-function finish(g) {
+function finish(g, endedEarly = false) {
   const co = g.co, audit = [];
   for (const h of g.passed) {
     const paper = agendaItem(g, ITEMS.find((entry) => entry.id === h.id));
@@ -239,9 +239,10 @@ function finish(g) {
       if (finding) audit.push(finding);
     }
   }
-  const scores = g.players.map((p) => { const share = g.lost ? 0 : Math.max(0, Math.round(value(co) / R.shareOf)), end = g.lost ? 0 : endBonus(co, p);
-    return { pid: p.id, share, bonus: g.lost ? 0 : p.bonus, team: g.lost ? 0 : p.team, end, integrity: p.integrity, penalty: p.penalty, total: g.lost ? 0 : share + p.bonus + p.team + end + p.integrity - p.penalty }; }).sort((a, b) => b.total - a.total || b.integrity - a.integrity);
-  g.final = { lost: g.lost || null, audit, value: value(co), cash: co.cash, orders: co.orders, incidents: co.incidents, scores, winner: g.lost ? null : scores[0].pid };
+  const noScore = g.lost || !g.history.length;
+  const scores = g.players.map((p) => { const share = noScore ? 0 : Math.max(0, Math.round(value(co) / R.shareOf)), end = noScore ? 0 : endBonus(co, p);
+    return { pid: p.id, share, bonus: noScore ? 0 : p.bonus, team: noScore ? 0 : p.team, end, integrity: p.integrity, penalty: p.penalty, total: noScore ? 0 : share + p.bonus + p.team + end + p.integrity - p.penalty }; }).sort((a, b) => b.total - a.total || b.integrity - a.integrity);
+  g.final = { endedEarly, lost: g.lost || null, audit, value: value(co), cash: co.cash, orders: co.orders, incidents: co.incidents, scores, winner: noScore ? null : scores[0].pid };
   g.phase = 'final';
 }
 const bandsOf = (co) => Object.fromEntries(Object.keys(GAUGES).map((k) => [k, band(co.risk[k])]));
@@ -258,7 +259,7 @@ const spec = {
       dflt: (g) => { const it = item(g); return { vote: KEYS[it.options.map((x, i) => i).sort((a, b) => riskUp(it.options[a]) - riskUp(it.options[b]) || b - a)[0]], chip: 'reserve' }; }, resolve: resolveVote },
   },
   next: { result(g) { if (g.lost || g.year + 1 >= R.quarters) finish(g); else { g.year++; g.cur = { subs: {}, tabled: {} }; g.phase = 'brief'; } } },
-  pub: (g, p) => ({ role: p.role, roleKey: roleOf(p).key, roleName: roleOf(p).name, tabled: g.phase !== 'brief' && !!(g.cur.tabled || {})[p.id], tabledN: p.tabledN, bonus: p.bonus + p.team, penalty: p.penalty, provisional: g.lost ? 0 : provisional(g, p) }),
+  pub: (g, p) => ({ role: p.role, roleKey: roleOf(p).key, roleName: roleOf(p).name, tabled: g.phase !== 'brief' && !!(g.cur.tabled || {})[p.id], tabledN: p.tabledN, bonus: p.bonus + p.team, penalty: p.penalty, provisional: g.final ? g.final.scores.find((score) => score.pid === p.id).total : g.lost ? 0 : provisional(g, p) }),
   host(g) {
     const it = item(g), co = g.co, left = R.checkEvery - 1 - (g.year % R.checkEvery);
     return { quarter: g.year + 1, quarters: R.quarters, co: { cash: co.cash, orders: co.orders, incidents: co.incidents, bands: bandsOf(co), value: value(co), accounts: co.accounts },
@@ -287,11 +288,24 @@ const spec = {
       const row = [h.q, h.title, h.label, h.votes.join('-'), h.cash, h.orders, h.incidentTitles.join(' + ')];
       rows.push(row.concat(finance ? ledgerCols.map((key) => h.ledger[key]) : []));
     }
-    if (g.final) { rows.push([]); rows.push(['company', g.final.lost || 'survived', 'cash', g.final.cash, 'orders', g.final.orders, 'incidents', g.final.incidents]); for (const s of g.final.scores) rows.push(['score', g.players.find((p) => p.id === s.pid).name, s.total, 'share', s.share, 'vote_bonus', s.bonus, 'team_bonus', s.team, 'year_end_bonus', s.end, 'integrity', s.integrity, 'penalty', s.penalty]); }
+    if (g.final) { rows.push([]); if (g.final.endedEarly) rows.push(['ended_early', 'completed_quarters', g.history.length]); rows.push(['company', g.final.lost || (g.final.endedEarly ? 'ended early' : 'survived'), 'cash', g.final.cash, 'orders', g.final.orders, 'incidents', g.final.incidents]); for (const s of g.final.scores) rows.push(['score', g.players.find((p) => p.id === s.pid).name, s.total, 'share', s.share, 'vote_bonus', s.bonus, 'team_bonus', s.team, 'year_end_bonus', s.end, 'integrity', s.integrity, 'penalty', s.penalty]); }
     return { cols, rows }; },
 };
 const E = K.make(spec);
 E.R = Object.assign(E.R, R);
+E.end = (g) => {
+  if (g.phase === 'lobby') return err('The game has not started.');
+  if (g.phase === 'final') return { ok: true };
+  // Sharing awards points before the vote. Undo them if the quarter is cut short.
+  if (g.phase === 'vote') for (const p of g.players) {
+    if (!g.cur.tabled[p.id]) continue;
+    p.tabledN--;
+    if (report(g, p).material) p.integrity -= R.tablePoints;
+  }
+  g.cur = { subs: {}, tabled: {} };
+  finish(g, !g.lost && g.history.length < R.quarters);
+  return { ok: true };
+};
 
 // straight: tables what matters and votes for the company. hunter: hides reports that threaten its bonus and votes for its bonus.
 function decide(g, p) {
