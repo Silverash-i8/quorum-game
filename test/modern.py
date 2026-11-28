@@ -93,7 +93,7 @@ with sync_playwright() as pw:
     player.get_by_role('button', name='Next: choose budget').click()
     expect(player.locator('#m-budget-safety')).to_have_attribute('aria-pressed', 'true')
     player.locator('[data-submit]').click()
-    expect(player.get_by_text('Vote submitted')).to_be_visible()
+    expect(player.get_by_text('Vote received')).to_be_visible()
 
     def board_vote(current):
         title = current['item']['title']
@@ -133,7 +133,7 @@ with sync_playwright() as pw:
     expect(host.locator('.m-direction')).to_contain_text(re.compile(r'\bcash\b', re.I))
     expect(host.locator('#m-hud-profit .m-trend')).to_contain_text('Q' + str(len(current['history'])))
     if current['phase'] == 'result':
-        expect(host.get_by_text('Decision estimate', exact=True)).to_be_visible()
+        expect(host.get_by_text('Pre-vote estimate', exact=True)).to_be_visible()
         expect(host.get_by_role('button', name=re.compile(r'^Quarterly cash change'))).to_be_visible()
     host.locator('#m-hud-revenue').click()
     expect(host.locator('#m-inspect-heading')).to_have_text('Revenue')
@@ -164,7 +164,7 @@ with sync_playwright() as pw:
     player.set_viewport_size({'width': 320, 'height': 700})
     player.locator('#m-hud-value').click()
     expect(player.locator('#m-inspect-heading')).to_have_text('Company valuation')
-    player.evaluate('window.scrollTo(0, document.body.scrollHeight)')
+    player.evaluate("document.querySelector('.m-player-workspace').scrollTop = 10000")
     expect(player.locator('.m-hud')).to_be_in_viewport()
     assert player.evaluate('document.documentElement.scrollWidth <= innerWidth')
     player.keyboard.press('Escape')

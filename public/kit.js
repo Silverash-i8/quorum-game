@@ -158,13 +158,14 @@ const Kit = (() => {
   }
 
   // ---------- shared
-  function onState(state) { const k = state.phase + ':' + state.year; if (S && S.phase + ':' + S.year !== k) { editing = false; error = ''; Modern.phaseChanged(); if (mode === 'play' && (!modern || !Modern.selected())) window.scrollTo(0, 0); }
+  function onState(state) { const k = state.phase + ':' + state.year; if (S && S.phase + ':' + S.year !== k) { editing = false; error = ''; Modern.phaseChanged(S, state); if (mode === 'play' && !modern) window.scrollTo(0, 0); }
     if (!S || S.code !== state.code) Modern.reset();
     if (mode === 'play') deadline = state.remainingMs == null ? 0 : Date.now() + state.remainingMs;
     S = state; draw(); }
   function draw() {
     if (!G) return;
     const keep = document.activeElement && document.activeElement.id;
+    const workspaceTop = root.querySelector('.m-player-workspace')?.scrollTop;
     const vals = {}; root.querySelectorAll('input[id]').forEach((i) => { vals[i.id] = i.value; });
     const open = [...root.querySelectorAll('details[open][id]')].map((d) => d.id);
     const settingsOpen = !!root.querySelector('#interface-settings[open]');
@@ -175,7 +176,7 @@ const Kit = (() => {
     for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
     if (settingsOpen) document.getElementById('interface-settings').showModal();
     if (keep) document.getElementById(keep)?.focus({ preventScroll: true });
-    Modern.afterDraw(root, draw);
+    Modern.afterDraw(root, draw, workspaceTop);
     document.title = G.title + (mode === 'host' ? ': host screen' : '');
     paintTimer();
   }
@@ -184,6 +185,7 @@ const Kit = (() => {
     const t = e.target.closest('button,[data-cmd]'); if (!t) return;
     if (t.dataset.interface) {
       modern = t.dataset.interface === 'modern'; Modern.savePreference(modern);
+      if (!modern) Modern.showStage();
       document.getElementById('interface-settings')?.close();
       draw(); document.getElementById('m-settings-button')?.focus({ preventScroll: true }); return;
     }
