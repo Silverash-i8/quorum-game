@@ -1,9 +1,9 @@
 'use strict';
-// QUORUM: six directors of one battery company. Private reports, personal bonuses, secret votes.
+// QUORUM: two to six directors of one battery company. Private reports, personal bonuses, secret votes.
 const K = require('./base');
 const { err, money, clamp } = K;
 
-const R = { version: 'quorum-2.1', previous: 'quorum-2.0', seats: 6, quarters: 8, start: { cash: 12, orders: 12, risk: { safety: 3, supply: 3, data: 3, conduct: 3 } }, fixed: 4, creep: 1, conceal: 4, tablePoints: 1,
+const R = { version: 'quorum-2.2', legacy: ['quorum-2.0', 'quorum-2.1'], seats: 6, quarters: 8, start: { cash: 12, orders: 12, risk: { safety: 3, supply: 3, data: 3, conduct: 3 } }, fixed: 4, creep: 1, conceal: 4, tablePoints: 1,
   incident: { safety: { title: 'Product recall', cash: 8, orders: 3 }, supply: { title: 'Supplier scandal', cash: 5, orders: 2 }, data: { title: 'Data breach', cash: 6, orders: 2 }, conduct: { title: 'Regulator\'s fine', cash: 6, orders: 1 } },
   cool: 3, maxIncidents: 3, checkEvery: 2, shareOf: 4, review: { quarters: [4, 8], cash: 10, orders: 14 } };
 const SERVICE_INCOME = 6;
@@ -17,7 +17,6 @@ const ROLES = [
   { key: 'IT', name: 'Data and IT Director', cares: 'secure systems and data', end: '3 points if there is no data breach all year' },
 ];
 const ROLE = Object.fromEntries(ROLES.map((r, i) => [r.key, i]));
-const BOTNAME = ['F. Ledger', 'C. Torque', 'S. Pitch', 'C. Statute', 'S. Freight', 'D. Cipher'];
 const ROUTINE = { FD: 'Finance has nothing unusual to report on this item.', CE: 'Engineering has nothing unusual to report on this item.', SD: 'Sales has nothing unusual to report on this item.',
   CO: 'Compliance has nothing unusual to report on this item.', SC: 'Supply chain has nothing unusual to report on this item.', IT: 'IT has nothing unusual to report on this item.' };
 const o = (label, shown, fx, bonus) => ({ label, shown, fx, bonus });
@@ -79,7 +78,8 @@ const ITEMS = [
 ];
 const KEYS = ['A', 'B', 'C'];
 const band = (v) => (v <= 3 ? 'low' : v <= 6 ? 'medium' : 'high');
-const updated = (g) => g.rules === R.version;
+const variableBoard = (g) => g.rules === R.version;
+const hasAccounts = (g) => g.rules !== R.legacy[0];
 const financePapers = {
   rig: {
     options: [{ shown: 'Pay £4m now. Save £1m each quarter from next quarter.', capex: true }, {}],
@@ -96,29 +96,48 @@ const financePapers = {
   },
 };
 function agendaItem(g, original) {
-  const paper = updated(g) && financePapers[original.id];
+  const paper = hasAccounts(g) && financePapers[original.id];
   if (!paper) return original;
   return { ...original, options: original.options.map((option, i) => ({ ...option, ...paper.options[i] })), reports: { ...original.reports, ...paper.reports } };
 }
 const item = (g) => agendaItem(g, ITEMS[g.agenda[g.year]]);
 const roleOf = (p) => ROLES[p.role];
 const riskUp = (opt) => Object.keys(GAUGES).reduce((s, k) => s + Math.max(0, opt.fx[k] || 0), 0);
-const report = (g, p) => {
-  const report = item(g).reports[roleOf(p).key];
-  return { material: report?.material || false, text: report?.text || ROUTINE[roleOf(p).key] };
-};
-const chairOf = (g) => g.players.find((p) => p.role === g.year % R.seats);
+function reportSource(g, p, paper, quarter) {
+  const own = roleOf(p).key;
+  if (!variableBoard(g) || g.players.length === R.seats) return own;
+  const offset = quarter % g.players.length;
+  const readers = g.players.slice(offset).concat(g.players.slice(0, offset));
+  const assigned = new Map();
+  // Give each director at most one report, prioritising material evidence and its usual role.
+  for (const material of [true, false]) {
+    const keys = Object.keys(paper.reports).filter((key) => paper.reports[key].material === material);
+    for (const reader of readers) {
+      const key = roleOf(reader).key;
+      if (!assigned.has(reader.id) && keys.includes(key)) assigned.set(reader.id, key);
+    }
+    for (const key of keys) {
+      if ([...assigned.values()].includes(key)) continue;
+      const reader = readers.find((reader) => !assigned.has(reader.id));
+      if (reader) assigned.set(reader.id, key);
+    }
+  }
+  return assigned.get(p.id) || own;
+}
+function report(g, p) {
+  const paper = item(g), key = reportSource(g, p, paper, g.year), entry = paper.reports[key];
+  return { material: entry?.material || false, text: entry?.text || ROUTINE[key], source: key === roleOf(p).key ? undefined : ROLES[ROLE[key]].name };
+}
+const chairOf = (g) => g.players.slice().sort((a, b) => a.role - b.role)[g.year % g.players.length];
 const value = (co) => co.cash + co.orders + (co.accounts ? co.accounts.rigBook - co.accounts.payable : 0);
 const endBonus = (co, p) => [co.accounts ? Math.floor(co.accounts.profitable / 2) : Math.max(0, Math.floor(co.cash / 5)), co.kinds.includes('safety') ? 0 : 3, Math.floor(co.orders * 2 / 5), co.incidents === 0 ? 3 : co.incidents === 1 ? 1 : 0, co.kinds.includes('supply') ? 0 : 3, co.kinds.includes('data') ? 0 : 3][p.role];
 const provisional = (g, p) => Math.max(0, Math.round(value(g.co) / R.shareOf)) + p.bonus + p.team + p.integrity - p.penalty + endBonus(g.co, p);
 
 function setup(g) {
-  g.players.sort((a, b) => (a.bot ? 1 : 0) - (b.bot ? 1 : 0));
-  while (g.players.length < R.seats) { const used = g.players.map((p) => p.colour); g.players.push({ id: 'p' + g.nextId++, name: BOTNAME[g.players.length], bot: 'straight', colour: K.COLOURS.find((c) => !used.includes(c)) }); }
   const seats = K.shuffle(g, ROLES.map((_, i) => i));
   g.players.forEach((p, i) => Object.assign(p, { role: seats[i], bonus: 0, team: 0, integrity: 0, penalty: 0, tabledN: 0, log: [] }));
   g.co = JSON.parse(JSON.stringify(R.start)); g.co.incidents = 0; g.co.kinds = [];
-  if (updated(g)) {
+  if (hasAccounts(g)) {
     g.co.accounts = { payable: 0, rigBook: 0, rigOwned: false, profitable: 0 };
     const papers = K.shuffle(g, Object.keys(financePapers).map((id) => ITEMS.findIndex((entry) => entry.id === id)));
     const other = K.shuffle(g, ITEMS.map((_, i) => i).filter((i) => !papers.includes(i)));
@@ -129,10 +148,10 @@ function setup(g) {
   g.passed = []; g.history = []; g.cur = { subs: {}, tabled: {} }; g.phase = 'brief';
 }
 
-function trade(co, opt, chips) {
+function trade(co, opt, chips, budgets) {
   const accounts = co.accounts;
   const sales = co.orders, service = SERVICE_INCOME, production = Math.ceil(sales / 2);
-  const overhead = R.fixed - Number(accounts.rigOwned), riskSpend = R.seats - chips.reserve;
+  const overhead = R.fixed - Number(accounts.rigOwned), riskSpend = budgets - chips.reserve;
   const decisionCash = opt.fx.cash || 0;
   const capex = opt.capex ? -decisionCash : 0;
   const paid = accounts.payable;
@@ -152,13 +171,13 @@ function trade(co, opt, chips) {
 }
 
 function withheld(g, record, paper, p) {
-  const report = paper.reports[roleOf(p).key];
+  const report = paper.reports[reportSource(g, p, paper, record.q)];
   if (!report?.material || record.tabled[p.id] || record.punished[p.id]) return null;
   const option = paper.options[record.win];
   if (!(report.warns ? report.warns.includes(record.win) : riskUp(option))) return null;
   record.punished[p.id] = true;
   p.penalty += R.conceal;
-  const forfeited = updated(g) ? option.bonus[roleOf(p).key] || 0 : 0;
+  const forfeited = hasAccounts(g) ? option.bonus[roleOf(p).key] || 0 : 0;
   p.bonus -= forfeited;
   const log = p.log.find((row) => row.q === record.q + 1);
   if (log) log.forfeited = forfeited;
@@ -182,8 +201,9 @@ function resolveVote(g, subs) {
   for (const p of g.players) { const b = opt.bonus[roleOf(p).key] || 0; if (b) { p.bonus += b; bonuses.push({ pid: p.id, n: b }); }
     p.log.push({ q: g.year + 1, item: it.title, vote: it.options[KEYS.indexOf(subs[p.id].vote)].label, chip: subs[p.id].chip, tabled: !!g.cur.tabled[p.id], passed: opt.label, bonus: b }); }
   g.passed.push({ q: g.year, id: it.id, title: it.title, win, tabled: Object.assign({}, g.cur.tabled), punished: {} });
-  for (const k of Object.keys(GAUGES)) co.risk[k] = clamp(co.risk[k] + R.creep - chips[k], 0, 10);
-  const ledger = co.accounts ? trade(co, opt, chips) : null;
+  const creep = R.creep * g.players.length / R.seats;
+  for (const k of Object.keys(GAUGES)) co.risk[k] = clamp(Math.round((co.risk[k] + creep - chips[k]) * R.seats) / R.seats, 0, 10);
+  const ledger = co.accounts ? trade(co, opt, chips, g.players.length) : null;
   const trading = ledger ? ledger.tradingCash : Math.floor(co.orders / 2) - R.fixed;
   if (!ledger) co.cash += trading + chips.reserve;
   const incidents = [];
@@ -247,11 +267,11 @@ function finish(g, endedEarly = false) {
 }
 const bandsOf = (co) => Object.fromEntries(Object.keys(GAUGES).map((k) => [k, band(co.risk[k])]));
 // What everyone may know about an option: the stated effect, which risk areas it touches, and whose bonus rides on it.
-const optionView = (g, it, opt, i) => ({ key: KEYS[i], label: opt.label, shown: opt.shown, touches: Object.keys(GAUGES).filter((k) => opt.fx[k]).map((k) => GAUGES[k].name),
-  stakes: Object.keys(opt.bonus).filter((k) => opt.bonus[k] > 0).map((k) => ROLES[ROLE[k]].name) });
+const optionView = (g, opt, i) => ({ key: KEYS[i], label: opt.label, shown: opt.shown, touches: Object.keys(GAUGES).filter((k) => opt.fx[k]).map((k) => GAUGES[k].name),
+  stakes: g.players.map(roleOf).filter((role) => opt.bonus[role.key] > 0).map((role) => role.name) });
 
 const spec = {
-  id: 'quorum', version: R.version, min: 1, max: R.seats, setup,
+  id: 'quorum', version: R.version, min: 2, max: R.seats, setup,
   decide: {
     brief: { check: (g, p, s) => ({ ok: true, sub: { table: s.table === true } }), dflt: () => ({ table: false }),
       resolve(g, subs) { g.cur.tabled = {}; for (const p of g.players) if (subs[p.id].table) { g.cur.tabled[p.id] = true; p.tabledN++; if (report(g, p).material) p.integrity += R.tablePoints; } g.phase = 'vote'; } },
@@ -265,19 +285,21 @@ const spec = {
     return { quarter: g.year + 1, quarters: R.quarters, co: { cash: co.cash, orders: co.orders, incidents: co.incidents, bands: bandsOf(co), value: value(co), accounts: co.accounts },
       gauges: Object.fromEntries(Object.keys(GAUGES).map((k) => [k, { name: GAUGES[k].name, chip: GAUGES[k].chip, owner: ROLES[ROLE[GAUGES[k].owner]].name, incident: R.incident[k] }])),
       maxIncidents: R.maxIncidents, checkIn: left, chair: chairOf(g).id, review: R.review, fixed: R.fixed,
-      item: { kind: it.kind, title: it.title, story: it.story, options: it.options.map((x, i) => optionView(g, it, x, i)), reportsHeld: g.players.filter((p) => report(g, p).material).length },
-      tabledReports: g.phase === 'brief' ? [] : g.players.filter((p) => g.cur.tabled[p.id]).map((p) => ({ pid: p.id, roleName: roleOf(p).name, text: report(g, p).text, material: report(g, p).material })),
+      item: { kind: it.kind, title: it.title, story: it.story, options: it.options.map((x, i) => optionView(g, x, i)), reportsHeld: g.players.filter((p) => report(g, p).material).length },
+      tabledReports: g.phase === 'brief' ? [] : g.players.filter((p) => g.cur.tabled[p.id]).map((p) => ({ pid: p.id, roleName: roleOf(p).name, ...report(g, p) })),
       result: g.phase === 'result' ? g.cur.result : null, history: g.history, final: g.final };
   },
   me(g, p) { const it = item(g), k = roleOf(p).key, co = g.co;
     const finance = k === 'FD' && co.accounts;
     return { role: p.role, roleKey: k, roleName: roleOf(p).name, cares: finance ? 'profitable trading and cash to pay bills' : roleOf(p).cares, end: finance ? '1 point for every two profitable trading quarters' : roleOf(p).end, endNow: endBonus(co, p), report: report(g, p), bonusIf: Object.fromEntries(it.options.map((x, i) => [KEYS[i], x.bonus[k] || 0])),
       bonus: p.bonus, team: p.team, integrity: p.integrity, penalty: p.penalty, share: Math.max(0, Math.round(value(co) / R.shareOf)), log: p.log, rules: { conceal: R.conceal, tablePoints: R.tablePoints, shareOf: R.shareOf } }; },
-  report(g) { const cols = ['director', 'seat', 'bot', 'quarter', 'item', 'tabled_report', 'vote', 'budget', 'board_decision', 'bonus_from_vote']; const rows = [];
-    const finance = updated(g);
+  report(g) { const cols = ['director', 'seat', 'quarter', 'item', 'tabled_report', 'vote', 'budget', 'board_decision', 'bonus_from_vote']; const rows = [];
+    if (!variableBoard(g)) cols.splice(2, 0, 'bot');
+    const finance = hasAccounts(g);
     if (finance) cols.push('bonus_forfeited');
     for (const p of g.players) for (const l of p.log) {
-      const row = [p.name, roleOf(p).name, p.bot || '', l.q, l.item, l.tabled, l.vote, l.chip, l.passed, l.bonus];
+      const row = [p.name, roleOf(p).name, l.q, l.item, l.tabled, l.vote, l.chip, l.passed, l.bonus];
+      if (!variableBoard(g)) row.splice(2, 0, p.bot || '');
       if (finance) row.push(l.forfeited || 0);
       rows.push(row);
     }
@@ -322,5 +344,5 @@ function decide(g, p) {
   const worst = Object.keys(GAUGES).sort((a, b) => g.co.risk[b] - g.co.risk[a])[0], own = Object.keys(GAUGES).find((x) => GAUGES[x].owner === k);
   return { vote: KEYS[vote], chip: p.bot === 'hunter' ? (k === 'FD' || k === 'SD' ? 'reserve' : own) : g.co.cash < 6 ? 'reserve' : own && g.co.risk[own] >= 3 ? own : worst };
 }
-const B = K.bots(E, decide, ['straight', 'hunter'], { straight: 'A. Straight', hunter: 'B. Hunter' });
+const B = K.bots(E, decide, ['straight', 'hunter']);
 module.exports = { E, B, ROLES, ITEMS, GAUGES, KEYS, title: 'Quorum' };

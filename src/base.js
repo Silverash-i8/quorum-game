@@ -38,7 +38,7 @@ function make(spec) {
   };
   E.start = (g) => {
     if (g.phase !== 'lobby') return err('This game has already started.');
-    if (g.players.length < spec.min) return err('This game needs at least ' + spec.min + ' player' + (spec.min > 1 ? 's' : '') + '. Add a practice bot to fill a seat.');
+    if (g.players.length < spec.min) return err('This game needs at least ' + spec.min + ' players. Ask another player to join.');
     g.year = 0; spec.setup(g); settle(g);
     return { ok: true };
   };
@@ -88,7 +88,7 @@ function make(spec) {
 }
 
 // Bot runner shared by the games: decide(g, p, rand) returns a submission.
-function bots(E, decide, STYLES, NAMES) {
+function bots(E, decide, STYLES) {
   function run(g, rand) {
     for (let guard = 0; guard < 60 && E.DECISION.includes(g.phase); guard++) {
       const todo = g.players.filter((p) => p.bot && !g.cur.subs[p.id]);
@@ -99,7 +99,7 @@ function bots(E, decide, STYLES, NAMES) {
     }
   }
   run.errors = []; // invalid bot moves fall back to the default choice; the tests assert this list stays empty
-  return { run, decide, STYLES, NAMES };
+  return { run, decide, STYLES };
 }
 
 module.exports = { make, bots, rnd, pick, shuffle, half, clamp, money, int, err, COLOURS };

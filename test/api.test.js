@@ -27,7 +27,7 @@ test('a full game over the API: join, private views, votes, report', async () =>
   assert.equal((await call('POST', '/api/rooms/' + room.code + '/host', { key: 'nope', cmd: 'start' })).status, 403);
   assert.ok((await call('POST', '/api/rooms/' + room.code + '/host', { key: room.hostKey, cmd: 'start' })).json.ok);
   const view = async (x) => (await call('GET', '/api/rooms/' + room.code + '/player?pid=' + x.pid + '&token=' + x.token + '&v=0')).json.state;
-  let va = await view(a); assert.equal(va.players.length, 6); assert.equal(va.phase, 'brief'); assert.ok(va.me.report.text);
+  let va = await view(a); assert.equal(va.players.length, 2); assert.equal(va.phase, 'brief'); assert.ok(va.me.report.text);
   assert.equal((await call('GET', '/api/rooms/' + room.code + '/player?pid=' + a.pid + '&token=bad&v=0')).status, 403);
   const hostState = async () => (await call('GET', '/api/rooms/' + room.code + '/host?key=' + room.hostKey + '&v=0')).json.state;
   assert.ok(!JSON.stringify(await hostState()).includes(va.me.report.text) || !va.me.report.material);
@@ -37,8 +37,8 @@ test('a full game over the API: join, private views, votes, report', async () =>
     if (hs.decision) for (const x of [a, b]) { const v = await view(x); if (!v.me.sub) { const r = await call('POST', '/api/rooms/' + room.code + '/act', { pid: x.pid, token: x.token, sub: v.phase === 'brief' ? { table: true } : { vote: 'B', chip: 'safety' } }); assert.ok(r.json.ok, JSON.stringify(r.json)); } }
     else assert.ok((await call('POST', '/api/rooms/' + room.code + '/host', { key: room.hostKey, cmd: 'continue' })).json.ok);
   }
-  const end = await hostState(); assert.equal(end.phase, 'final'); assert.equal(end.final.scores.length, 6);
-  const csv = await call('GET', '/api/rooms/' + room.code + '/report.csv?key=' + room.hostKey); assert.equal(csv.status, 200); assert.ok(csv.text.includes('Abdulrahman') && csv.text.split('\n').length > 20);
+  const end = await hostState(); assert.equal(end.phase, 'final'); assert.equal(end.final.scores.length, 2);
+  const csv = await call('GET', '/api/rooms/' + room.code + '/report.csv?key=' + room.hostKey); assert.equal(csv.status, 200); assert.ok(csv.text.includes('Abdulrahman') && csv.text.includes('cashChange'));
   assert.equal((await call('GET', '/api/rooms/' + room.code + '/report.csv?key=x')).status, 403);
 });
 
@@ -49,6 +49,9 @@ test('only the host can end an active game and the report includes only complete
   const { pid, token } = (await call('POST', path + '/join', { name: 'Test director' })).json;
   const player = async () => (await call('GET', path + '/player?pid=' + pid + '&token=' + token + '&v=0')).json.state;
   assert.equal((await host('end')).status, 400);
+  assert.equal((await host('start')).status, 400);
+  assert.equal((await host('addBot')).status, 400);
+  const other = (await call('POST', path + '/join', { name: 'Second director' })).json;
   assert.equal((await host('start')).status, 200);
   assert.equal((await host('end', 'wrong')).status, 403);
   assert.equal((await host('continue')).status, 200);
@@ -58,6 +61,7 @@ test('only the host can end an active game and the report includes only complete
   const before = await player();
   assert.equal(before.phase, 'brief');
   assert.equal((await call('POST', path + '/act', { pid, token, sub: { table: true } })).status, 200);
+  assert.equal((await call('POST', path + '/act', { pid: other.pid, token: other.token, sub: { table: true } })).status, 200);
   assert.equal((await player()).phase, 'vote');
   assert.equal((await host('end')).status, 200);
   assert.equal((await host('end')).status, 200);

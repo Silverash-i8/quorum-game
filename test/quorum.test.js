@@ -8,15 +8,24 @@ const board = (n, seed) => { const g = E.newGame(seed || 3); for (let k = 0; k <
 const seat = (g, key) => g.players.find((p) => ROLES[p.role].key === key);
 const setItem = (g, id) => { g.agenda[g.year] = ITEMS.findIndex((x) => x.id === id); };
 
-test('the board always has six seats, one of each, and bots fill the empty ones', () => {
+test('two to six players get distinct roles and the chair rotates through occupied seats', () => {
   const g = E.newGame(1);
   assert.equal(E.start(g).ok, false);
   assert.equal(E.addPlayer(g, { name: '' }).ok, false);
   assert.equal(E.addPlayer(g, { name: 'Ada' }).ok, true);
   assert.equal(E.addPlayer(g, { name: 'ada' }).ok, false);
-  assert.equal(E.start(g).ok, true);
-  assert.equal(g.players.length, 6); assert.equal(g.players.filter((p) => !p.bot).length, 1);
-  assert.deepEqual(g.players.map((p) => p.role).sort(), [0, 1, 2, 3, 4, 5]);
+  assert.equal(E.start(g).ok, false);
+  for (let size = 2; size <= 6; size++) {
+    const game = board(size, 2);
+    assert.equal(game.players.length, size);
+    assert.equal(new Set(game.players.map((p) => p.role)).size, size);
+    const chairs = [];
+    for (let q = 0; q < size; q++) {
+      game.year = q;
+      chairs.push(E.hostView(game).chair);
+    }
+    assert.deepEqual(chairs.sort(), game.players.map((p) => p.id).sort());
+  }
   const full = E.newGame(2); for (let k = 0; k < 6; k++) assert.equal(E.addPlayer(full, { name: 'P' + k }).ok, true);
   assert.equal(E.addPlayer(full, { name: 'seventh' }).ok, false);
 });
@@ -37,15 +46,15 @@ test('every agenda item is well formed and every seat has reports that matter', 
 test('400 games played by bots finish with sane numbers', () => {
   const before = B.run.errors.length;
   for (let i = 1; i <= 400; i++) {
-    const r = rng(i), g = E.newGame(i), n = 1 + Math.floor(r() * 6);
+    const r = rng(i), g = E.newGame(i), n = 2 + Math.floor(r() * 5);
     for (let k = 0; k < n; k++) E.addPlayer(g, { name: 'B' + k, bot: B.STYLES[Math.floor(r() * B.STYLES.length)] });
     E.start(g);
     let guard = 0;
     while (g.phase !== 'final' && guard++ < 300) { if (E.DECISION.includes(g.phase)) B.run(g, r); else assert.ok(E.advance(g).ok); finite(g.players, 'players'); finite(E.hostView(g), 'host'); finite(E.playerView(g, g.players[0].id), 'player'); }
-    assert.equal(g.phase, 'final'); finite(g.final, 'final'); assert.equal(g.final.scores.length, 6);
+    assert.equal(g.phase, 'final'); finite(g.final, 'final'); assert.equal(g.final.scores.length, n);
     for (const s of g.final.scores) assert.equal(s.total, g.final.lost ? 0 : s.share + s.bonus + s.team + s.end + s.integrity - s.penalty);
     JSON.parse(JSON.stringify(g));
-    assert.ok(E.report(g).rows.length > 10);
+    assert.ok(E.report(g).rows.some((row) => row.includes('cashChange')));
   }
   assert.deepEqual(B.run.errors.slice(before), []);
 });
@@ -70,6 +79,28 @@ test('a private report is seen only by its director until it is tabled', () => {
   assert.equal(g.phase, 'vote');
   const hv = E.hostView(g); assert.equal(hv.tabledReports.length, 1); assert.equal(hv.tabledReports[0].pid, sd.id); assert.ok(!JSON.stringify(hv).includes('overheated'));
   assert.equal(sd.integrity, 1); assert.equal(ce.integrity, 0);
+});
+
+test('a two-person board gets material briefings from vacant roles and is accountable for them', () => {
+  const g = board(2);
+  g.players[0].role = 1;
+  g.players[1].role = 2;
+  setItem(g, 'latepay');
+  const [a, b] = g.players, privateReport = E.playerView(g, a.id).me.report;
+  assert.equal(E.hostView(g).item.reportsHeld, 2);
+  assert.equal(E.hostView(g).item.options[0].stakes.length, 0);
+  assert.notEqual(E.playerView(g, b.id).me.report.source, privateReport.source);
+  assert.ok(!JSON.stringify(E.hostView(g)).includes(privateReport.text));
+  assert.ok(!JSON.stringify(E.playerView(g, b.id)).includes(privateReport.text));
+  E.submit(g, a.id, { table: false });
+  E.submit(g, b.id, { table: true });
+  assert.equal(E.hostView(g).tabledReports.length, 1);
+  assert.equal(E.hostView(g).tabledReports[0].pid, b.id);
+  for (const p of g.players) E.submit(g, p.id, { vote: 'A', chip: 'supply' });
+  assert.equal(g.cur.result.ledger.riskSpend, 2);
+  E.end(g);
+  assert.equal(a.penalty, E.R.conceal);
+  assert.equal(b.penalty, 0);
 });
 
 test('everyone sees what an option touches and who has a bonus on it, but not the size of the risk', () => {
@@ -138,7 +169,7 @@ test('the accounts reconcile profit and cash through a rig investment and delaye
 
 test('existing rooms keep their original accounts and scoring', () => {
   let g = E.newGame(3);
-  g.rules = E.R.previous;
+  g.rules = E.R.legacy[0];
   for (let i = 0; i < 6; i++) E.addPlayer(g, { name: 'D' + i });
   E.start(g);
   setItem(g, 'rig');
@@ -147,7 +178,7 @@ test('existing rooms keep their original accounts and scoring', () => {
   assert.equal(E.playerView(g, finance.id).me.report.material, false);
   for (const p of g.players) E.submit(g, p.id, { table: false });
   for (const p of g.players) E.submit(g, p.id, { vote: 'A', chip: 'safety' });
-  assert.equal(E.hostView(g).rulesVersion, E.R.previous);
+  assert.equal(E.hostView(g).rulesVersion, E.R.legacy[0]);
   assert.equal(g.co.cash, 10);
   assert.equal(g.cur.result.ledger, null);
   assert.equal(E.playerView(g, finance.id).me.endNow, 2);

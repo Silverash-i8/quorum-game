@@ -20,6 +20,14 @@ function create(opts) {
   opts = opts || {};
   const env = opts.env || process.env, PORT = +(opts.port !== undefined ? opts.port : env.PORT) || 3000, PUBLIC_URL = (env.PUBLIC_URL || '').replace(/\/+$/, '');
   const store = opts.store || Store.create(env, env.DATA_DIR || path.join(__dirname, '..', 'data'));
+  async function loadRoom(code) {
+    const r = await store.get(code);
+    if (r?.g.phase === 'lobby' && r.g.rules !== eng(r).R.version) {
+      r.g.players = r.g.players.filter((p) => !p.bot);
+      r.g.rules = eng(r).R.version;
+    }
+    return r;
+  }
 
   // ---------- same-process wake-ups, so a change reaches waiting phones at once when they share this copy of the server
   const waiting = new Map();
@@ -29,13 +37,14 @@ function create(opts) {
 
   // ---------- load, change, save. fn returns { error, status } to refuse, { skip: true } to leave the room as it is.
   function afterChange(r, prevKey) {
-    botsOf(r).run(r.g);
+    // Only rooms already in progress at the upgrade can have automated seats.
+    if (r.g.rules !== eng(r).R.version) botsOf(r).run(r.g);
     if (phaseKey(r) !== prevKey || r.rearm) { r.deadline = eng(r).DECISION.includes(r.g.phase) && r.timerSec ? Date.now() + r.timerSec * 1000 : 0; delete r.rearm; }
     r.v++; r.touched = Date.now();
   }
   async function mutate(code, fn) {
     for (let attempt = 0; attempt < 15; attempt++) {
-      const r = await store.get(code);
+      const r = await loadRoom(code);
       if (!r) return { status: 404, error: NOROOM };
       const prev = r.v, key = phaseKey(r), out = fn(r) || {};
       if (out.error || out.skip) return out;
@@ -98,7 +107,7 @@ function create(opts) {
     if (!/^[A-Z]{4}$/.test(code)) return fail(res, 404, NOROOM);
 
     if (req.method === 'GET') {
-      let r = await store.get(code);
+      let r = await loadRoom(code);
       if (!r) return fail(res, 404, NOROOM);
       if (verb === '') return json(res, 200, { ok: true, code: r.code, game: r.game, phase: r.g.phase, players: r.g.players.length });
       if (verb === 'report.csv') {
@@ -117,9 +126,9 @@ function create(opts) {
       for (let guard = 0; guard < 400 && !gone; guard++) {
         if (who.pid) await store.touch(code, who.pid);
         if (m.deadline && Date.now() >= m.deadline) { await enforce(code); m = await store.meta(code); if (!m) return fail(res, 404, NOROOM); if (m.deadline && Date.now() >= m.deadline) m.deadline = 0; continue; }
-        if (m.v > since) { r = await store.get(code); if (!r) return fail(res, 404, NOROOM); return json(res, 200, await viewFor(r, who)); }
+        if (m.v > since) { r = await loadRoom(code); if (!r) return fail(res, 404, NOROOM); return json(res, 200, await viewFor(r, who)); }
         if (shown !== null && Date.now() >= look) { look = Date.now() + PRESENCE_MS; const seen = await store.seen(code);
-          if (present(r, seen, Date.now()) !== shown) { r = await store.get(code); if (!r) return fail(res, 404, NOROOM); return json(res, 200, await viewFor(r, who, seen)); } }
+          if (present(r, seen, Date.now()) !== shown) { r = await loadRoom(code); if (!r) return fail(res, 404, NOROOM); return json(res, 200, await viewFor(r, who, seen)); } }
         const left = end - Date.now();
         if (left <= 0) return json(res, 200, { ok: true, v: since });
         await signal(code, Math.max(50, Math.min(store.interval, left, m.deadline ? m.deadline - Date.now() + 20 : Infinity)));
@@ -154,17 +163,12 @@ function create(opts) {
     }));
     if (verb === 'host') return reply(res, await mutate(code, (r) => {
       if (body.key !== r.hostKey) return { status: 403, error: 'This is not the host link for that game.' };
-      const E = eng(r), B = botsOf(r); let a = { ok: true };
+      const E = eng(r); let a = { ok: true };
       if (body.cmd === 'start') a = E.start(r.g);
       else if (body.cmd === 'continue') a = E.advance(r.g);
       else if (body.cmd === 'end') {
         if (r.g.phase === 'final') return { skip: true };
         a = E.end(r.g);
-      }
-      else if (body.cmd === 'addBot') {
-        const style = B.STYLES.includes(body.style) ? body.style : B.STYLES[r.g.players.filter((p) => p.bot).length % B.STYLES.length];
-        let name = B.NAMES[style], n = 2; while (r.g.players.some((p) => p.name === name)) name = B.NAMES[style] + ' ' + n++;
-        a = E.addPlayer(r.g, { name, bot: style });
       } else if (body.cmd === 'remove') { a = E.removePlayer(r.g, body.pid); if (a.ok) delete r.tokens[body.pid]; }
       else if (body.cmd === 'timer') { if (!TIMERS.includes(body.sec)) return { error: 'Unknown timer setting.' }; r.timerSec = body.sec; r.rearm = true; }
       else return { error: 'Unknown command.' };
@@ -200,7 +204,7 @@ function create(opts) {
 }
 
 if (require.main === module) {
-  const app = create(), restored = app.store.load((r) => GAMES[r.game] && [eng(r).R.version, eng(r).R.previous].includes(r.g.rules));
+  const app = create(), restored = app.store.load((r) => GAMES[r.game] && [eng(r).R.version, ...eng(r).R.legacy].includes(r.g.rules));
   if (restored) console.log('Restored ' + restored + ' game(s) from disk.');
   app.server.listen(app.PORT, '0.0.0.0', () => {
     console.log('\nQUORUM is running. Games are kept in ' + (app.store.kind === 'redis' ? 'the hosted database.' : 'this computer\'s memory and saved to disk.') + '\n');

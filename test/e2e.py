@@ -1,4 +1,4 @@
-"""Plays QUORUM through real browsers: one host screen, two phones, bots in the other four seats.
+"""Plays QUORUM through real browsers with one host screen and two phones.
 Run from the project folder: python3 test/e2e.py   (needs Playwright for Python). Screenshots go to test/shots/."""
 import subprocess, time, os, tempfile, urllib.request
 from playwright.sync_api import sync_playwright
@@ -17,14 +17,19 @@ try:
         b = pw.chromium.launch()
         home = b.new_page(viewport={'width': 390, 'height': 844}); watch(home, 'home'); home.goto(base + '/'); home.wait_for_selector('.wordmark'); home.screenshot(path=os.path.join(shots, 'home.png'))
         host = b.new_page(viewport={'width': 1600, 'height': 900}); watch(host, 'host'); host.goto(base + '/host'); host.wait_for_selector('.joincard .code')
+        assert not host.get_by_role('button', name='Add a practice bot').count()
+        assert host.locator('[data-cmd=start]').is_disabled()
         code = host.locator('.joincard .code').inner_text().strip(); assert len(code) == 4
         phones = []
         for nm in ['Abdulrahman', 'Hasham']:
             ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True); ph = ctx.new_page(); watch(ph, nm)
             ph.goto(f'{base}/j/{code}'); ph.wait_for_selector('#k-name'); ph.fill('#k-name', nm); ph.click('button[type=submit]'); ph.wait_for_selector('text=You are in'); phones.append(ph)
+            if len(phones) == 1:
+                host.wait_for_function("document.querySelectorAll('.seat').length === 1")
+                assert host.locator('[data-cmd=start]').is_disabled()
         host.wait_for_function("document.querySelectorAll('.seat').length === 2"); host.screenshot(path=os.path.join(shots, 'host-lobby.png'))
         host.click('[data-cmd=start]'); host.wait_for_selector('.stage')
-        assert host.locator('.co-row').count() == 6, 'six seats on the board'
+        assert host.locator('.co-row').count() == 2, 'only the joined players sit on the board'
         for ph in phones:
             ph.wait_for_selector('text=Your private report')
             assert ph.locator('#brief-options').count() and not ph.locator('#brief-options[open]').count()
@@ -62,7 +67,7 @@ try:
                 host.click('[data-cmd=continue]')
         assert host.locator('[data-cmd=new]').count(), f'did not reach the end in {steps} steps'
         time.sleep(0.3); host.screenshot(path=os.path.join(shots, 'host-final.png'), full_page=True); phones[0].screenshot(path=os.path.join(shots, 'phone-final.png'), full_page=True)
-        csv = urllib.request.urlopen(base + host.locator('a[href*="report.csv"]').get_attribute('href')).read().decode(); assert 'Abdulrahman' in csv and 'cashChange' in csv and csv.count('\n') > 20
+        csv = urllib.request.urlopen(base + host.locator('a[href*="report.csv"]').get_attribute('href')).read().decode(); assert 'Abdulrahman' in csv and 'cashChange' in csv and ',bot,' not in csv
         phones[0].reload(); phones[0].wait_for_selector('.p-head'); assert 'Abdulrahman' in phones[0].locator('.p-head').inner_text()
         phones[0].click('#guide summary'); time.sleep(0.1); assert phones[0].locator('#guide[open]').count() == 1
         print(f'finished in {steps} steps; screens: {sorted(seen)}; headline: ' + host.locator('.k-big').inner_text())

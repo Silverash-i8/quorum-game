@@ -1,9 +1,9 @@
 # QUORUM
 
 An engineering business game for the ELEC3030 Engineering Business Game assignment.
-One laptop shows the **big screen**; up to six players join from their **phones** with a code or QR code. About 40 minutes.
+One laptop shows the **big screen** and two to six players join from their **phones** with a code or QR code. About 40 minutes.
 
-Six directors run one battery company for eight quarters: Finance, Engineering, Sales, Compliance, Supply Chain, and Data and IT.
+Players draw from six director roles and run a battery company for eight quarters. The roles are Finance, Engineering, Sales, Compliance, Supply Chain, and Data and IT.
 Each quarter one decision comes to the board. Every director gets a **private report** and a **personal bonus** that depends on the vote.
 Table your report or keep it to yourself, talk, then vote in secret. If the company runs out of cash or has three serious incidents,
 everyone loses. Otherwise the best score wins: a share of company value, bonuses and integrity, minus penalties for anything hidden.
@@ -35,7 +35,7 @@ Every push to `main` redeploys the site.
 
 By hand: `node src/server.js` (Node 18 or newer, nothing to install), or `docker compose up --build -d`.
 
-Open the address on the laptop, press **Host a game**, and let players scan the QR code. Empty seats are filled by bots when you start.
+Open the address on the laptop, press **Host a game**, and let players scan the QR code. Start once at least two players have joined.
 
 ## How a quarter works
 
@@ -58,7 +58,7 @@ Players can expand the accounts, risk gauges, score breakdown, decision history 
 
 | Path | What it is |
 | --- | --- |
-| `src/quorum.js` | The rules, the 17 agenda items with their reports and bonuses, and the two practice bots. Numbers are in the `R` object at the top. |
+| `src/quorum.js` | The rules and 17 agenda items with their reports and bonuses. Numbers are in the `R` object at the top. |
 | `src/base.js` | Small engine skeleton: lobby, phases, secret submissions, views. |
 | `src/server.js` | Web server: rooms, joining, long-polling, timers, CSV report. No dependencies. Keeps nothing in memory between requests. |
 | `src/store.js` | Where games are kept: this computer's memory and a file, or a hosted Redis database when its address is configured. |

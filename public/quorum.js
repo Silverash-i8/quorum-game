@@ -69,10 +69,10 @@
   const historyTable = (s) => (s.history.length ? '<table class="k-small"><thead><tr><th>Q</th><th>Decision</th><th class="r">Cash</th><th class="r">Orders</th></tr></thead><tbody>' + s.history.map((h) => '<tr><td>' + h.q + '</td><td>' + esc(h.label) + (h.incidentTitles.length ? ' <span class="tag red">' + esc(h.incidentTitles.join(', ')) + '</span>' : '') + '</td><td class="r">' + money(h.cash) + '</td><td class="r">' + h.orders + '</td></tr>').join('') + '</tbody></table>' : '<p class="soft">Nothing decided yet.</p>');
 
   Kit.register({
-    title: 'Quorum', tagline: 'Six directors, one company. Each of you knows something the others do not.',
+    title: 'Quorum', tagline: 'You run a battery company together. Your reports and incentives are private.',
     how: ['Each quarter, read your private report and decide whether to share it.', 'Discuss the decision, then vote and allocate your budget on your phone.',
       'Keep the company alive for eight quarters. If it survives, the highest score wins.'],
-    lobbyNote: 'The board always has six seats, dealt at random. Empty seats are filled by bots when you start.',
+    lobbyNote: 'Start with 2–6 players. Director roles are dealt at random.',
     progress: (s) => (s.phase === 'final' ? 'Final result' : 'Quarter ' + s.quarter + ' of ' + s.quarters), sideTitle: 'The board',
     meter: (s, p) => '<span>' + esc(p.roleName) + '</span><span>Score so far <b>' + p.provisional + '</b></span>' + (s.chair === p.id && s.phase !== 'final' ? '<span class="tag yellow">chair</span>' : '') + (p.tabled ? '<span class="tag violet">tabled a report</span>' : ''),
     side: (s) => company(s) + (s.phase === 'result' ? '' : finances(s)),
@@ -111,7 +111,7 @@
         details('decision-history', 'Decisions so far', historyTable(s)) +
         '<details class="card" id="guide"><summary>How this game works</summary><ul class="note-list"><li><b>Each quarter:</b> read your private report, table it or keep it, talk, then vote in secret and place your department\'s budget.</li>' +
         '<li><b>Tabling</b> shows your report to everyone. If it matters to the decision you earn ' + m.rules.tablePoints + ' integrity point.</li><li><b>Hiding</b> a warning when the board takes the option it concerns costs ' + m.rules.conceal + ' points' + (s.co.accounts ? ' plus any bonus from that decision' : '') + '. An inquiry or the year-end audit finds it.</li>' +
-        '<li><b>Risk gauges</b> rise by one every quarter and when the board takes risks. Budgets bring them down. Low is safe; high makes an incident likely.</li><li><b>Incidents</b> are checked every second quarter. Each costs the company cash and orders. Three incidents, or cash below zero, and everybody scores nothing.</li>' +
+        '<li><b>Risk gauges</b> rise every quarter and when the board takes risks. Budgets bring them down. Low is safe; high makes an incident likely.</li><li><b>Incidents</b> are checked every second quarter. Each costs the company cash and orders. Three incidents, or cash below zero, and everybody scores nothing.</li>' +
         (s.co.accounts ? '<li><b>Trading:</b> check the accounts for the difference between profit and cash flow. Investments and bill payments can move cash before or after they affect profit.</li><li><b>Board reviews:</b> after Q4 and Q8, everyone earns a point for each target met: no serious incident in four quarters, £10m cash after imminent supplier bills, and £8m trading profit over the period.</li>' :
           '<li><b>Trading:</b> each quarter the company earns half its order book in £m and pays £' + s.fixed + 'm of fixed costs.</li><li><b>Board reviews</b> after quarters ' + s.review.quarters.join(' and ') + ' pay every director 1 point for each target met: no incident in four quarters, cash of £' + s.review.cash + 'm or more, ' + s.review.orders + ' orders or more.</li>') +
         '<li><b>Your score</b> is a share of company value, plus bonuses and integrity, minus penalties. Company value combines cash and orders' + (s.co.accounts ? ', plus the rig’s book value and minus supplier bills due' : '') + '.</li></ul></details>';
@@ -119,7 +119,7 @@
     play(s, d) {
       const m = s.me, it = s.item;
       const phase = '<p class="k-phase">Quarter ' + s.quarter + ' of ' + s.quarters + ' · ' + (s.phase === 'brief' ? '1. Read &amp; share' : '2. Vote &amp; budget') + '</p>';
-      const secret = '<div class="k-secret"><h3>Your private report</h3><p>' + esc(m.report.text) + '</p></div>';
+      const secret = '<div class="k-secret"><h3>Your private report</h3>' + (m.report.source ? '<p class="soft">From the ' + esc(m.report.source) + '’s office</p>' : '') + '<p>' + esc(m.report.text) + '</p></div>';
       const optionDetails = details('option-details', 'Risks and other bonuses', it.options.map((o) => '<div class="k-opt"><b>' + o.key + '. ' + esc(o.label) + '</b>' + facts(s, o, m.bonusIf[o.key]) + '</div>').join(''));
       if (s.phase === 'brief') {
         const best = it.options.reduce((a, b) => m.bonusIf[a.key] >= m.bonusIf[b.key] ? a : b);

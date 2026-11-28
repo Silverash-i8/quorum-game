@@ -50,6 +50,23 @@ test('two copies of the server can never both save the same version of a game', 
   assert.equal((await call(b, 'POST', '/api/rooms/' + room.code + '/join', { name: 'Seventh' })).status, 400);
 });
 
+test('a lobby saved before the upgrade starts with its human players only', async () => {
+  const { code, hostKey } = (await call(a, 'POST', '/api/rooms')).json;
+  const path = '/api/rooms/' + code;
+  await call(a, 'POST', path + '/join', { name: 'First' });
+  const saved = await A.store.get(code);
+  saved.g.rules = 'quorum-2.1';
+  saved.g.players.push({ id: 'p' + saved.g.nextId++, name: 'Old automated seat', colour: '#fff', bot: 'straight' });
+  assert.ok(await A.store.put(code, saved.v, { ...saved, v: saved.v + 1 }));
+  const lobby = (await call(b, 'GET', path + '/host?key=' + hostKey + '&v=0')).json.state;
+  assert.equal(lobby.rulesVersion, 'quorum-2.2');
+  assert.equal(lobby.players.length, 1);
+  assert.equal((await call(b, 'POST', path + '/host', { key: hostKey, cmd: 'start' })).status, 400);
+  await call(b, 'POST', path + '/join', { name: 'Second' });
+  assert.equal((await call(a, 'POST', path + '/host', { key: hostKey, cmd: 'start' })).status, 200);
+  assert.deepEqual((await A.store.get(code)).g.players.map((p) => p.name), ['First', 'Second']);
+});
+
 test('a whole game played across two copies of the server, with nothing kept in either', async () => {
   const room = (await call(a, 'POST', '/api/rooms')).json;
   const p1 = (await call(a, 'POST', '/api/rooms/' + room.code + '/join', { name: 'Abdulrahman' })).json, p2 = (await call(b, 'POST', '/api/rooms/' + room.code + '/join', { name: 'Hasham' })).json;
@@ -67,7 +84,7 @@ test('a whole game played across two copies of the server, with nothing kept in 
     if (hs.decision) for (const x of [p1, p2]) { const base = flip++ % 2 ? a : b, v = await view(base, x); if (v.state.decision && !v.state.me.sub) { const r = await call(base, 'POST', '/api/rooms/' + room.code + '/act', { pid: x.pid, token: x.token, sub: v.state.phase === 'brief' ? { table: true } : { vote: 'B', chip: 'safety' } }); assert.ok(r.json.ok, JSON.stringify(r.json) + ' in ' + v.state.phase); } }
     else assert.ok((await call(flip++ % 2 ? a : b, 'POST', '/api/rooms/' + room.code + '/host', { key: room.hostKey, cmd: 'continue' })).json.ok);
   }
-  const end = await host(a); assert.equal(end.phase, 'final'); assert.equal(end.final.scores.length, 6);
+  const end = await host(a); assert.equal(end.phase, 'final'); assert.equal(end.final.scores.length, 2);
   // a brand new copy of the server, started after the game, can still serve it
   const C = create({ env: { KV_REST_API_URL: dbUrl, KV_REST_API_TOKEN: 'secret' }, port: 0 }), c = await listen(C.server);
   assert.equal((await host(c)).phase, 'final'); assert.ok((await call(c, 'GET', '/api/rooms/' + room.code + '/report.csv?key=' + room.hostKey)).text.includes('Abdulrahman'));
@@ -75,7 +92,8 @@ test('a whole game played across two copies of the server, with nothing kept in 
 });
 
 test('a round timer runs out even if the copy of the server that set it has gone', async () => {
-  const room = (await call(a, 'POST', '/api/rooms')).json, p = (await call(a, 'POST', '/api/rooms/' + room.code + '/join', { name: 'Solo' })).json;
+  const room = (await call(a, 'POST', '/api/rooms')).json, p = (await call(a, 'POST', '/api/rooms/' + room.code + '/join', { name: 'First' })).json;
+  assert.equal((await call(b, 'POST', '/api/rooms/' + room.code + '/join', { name: 'Second' })).status, 200);
   await call(a, 'POST', '/api/rooms/' + room.code + '/host', { key: room.hostKey, cmd: 'start' });
   const saved = JSON.parse(db.kv.get('quorum:room:' + room.code)); assert.ok(saved.deadline > Date.now(), 'a deadline is stored with the game');
   // pretend 90 seconds have passed by moving the stored deadline into the past, then ask the other copy
@@ -90,7 +108,7 @@ test('a quiet game costs few database commands', async () => {
   const wait = call(a, 'GET', '/api/rooms/' + room.code + '/player?pid=' + p.pid + '&token=' + p.token + '&v=' + v);
   await new Promise((ok) => setTimeout(ok, 4200)); const used = db.count() - n0;
   assert.ok(used <= 6, 'one waiting phone used ' + used + ' commands in four seconds');
-  await call(a, 'POST', '/api/rooms/' + room.code + '/host', { key: room.hostKey, cmd: 'addBot' }); const got = await wait; assert.ok(got.json ? got.json.state : got.state, JSON.stringify(got).slice(0, 300));
+  await call(a, 'POST', '/api/rooms/' + room.code + '/join', { name: 'Second' }); const got = await wait; assert.ok(got.json ? got.json.state : got.state, JSON.stringify(got).slice(0, 300));
 });
 
 test('the host screen hears about a phone that connects, even when nothing else changes', async () => {
@@ -107,5 +125,5 @@ test('the host screen hears about a phone that connects, even when nothing else 
   const quiet = call(b, 'GET', hostUrl + '&v=' + first.v + '&on=' + p.pid);
   const raced = await Promise.race([quiet.then(() => 'answered'), new Promise((ok) => setTimeout(() => ok('waiting'), 1500))]);
   assert.equal(raced, 'waiting');
-  await call(a, 'POST', '/api/rooms/' + room.code + '/host', { key: room.hostKey, cmd: 'addBot' }); await quiet;
+  await call(a, 'POST', '/api/rooms/' + room.code + '/join', { name: 'Second' }); await quiet;
 });

@@ -66,7 +66,7 @@ const Kit = (() => {
       (lobby ? '<a class="btn ghost small" href="/">Home</a>' : '<div class="join-mini"><div><div class="soft">' + esc(H.base.replace(/^https?:\/\//, '')) + '</div><div class="code">' + esc(s.code) + '</div></div><div class="qr">' + qrSvg(joinUrl()) + '</div></div>') + '</div>';
     let main, foot;
     if (lobby) {
-      const seats = s.players.map((p) => '<div class="seat">' + dot(p.colour) + '<span class="grow">' + esc(p.name) + '</span>' + (p.bot ? '<span class="tag">practice bot</span>' : p.online ? '<span class="tag mint">connected</span>' : '<span class="tag red">away</span>') +
+      const seats = s.players.map((p) => '<div class="seat">' + dot(p.colour) + '<span class="grow">' + esc(p.name) + '</span>' + (p.online ? '<span class="tag mint">connected</span>' : '<span class="tag red">away</span>') +
         '<button class="btn ghost small" data-cmd="remove" data-pid="' + p.id + '">Remove</button></div>').join('');
       main = '<div class="lobby"><div class="stack"><div class="card joincard"><div class="qr">' + qrSvg(joinUrl()) + '</div><div class="stack"><div><div class="kicker">Scan to join, or open</div><div class="url">' + esc(joinUrl().replace(/^https?:\/\//, '')) + '</div></div><div><div class="kicker">Game code</div><div class="code">' + esc(s.code) + '</div></div></div></div>' +
         (location.protocol === 'https:' && H.bases.length < 2
@@ -75,12 +75,12 @@ const Kit = (() => {
           '<div class="seg" style="margin-top:.6rem;flex-wrap:wrap">' + H.bases.map((u) => '<button data-base="' + esc(u) + '" aria-pressed="' + (u === H.base) + '">' + esc(u.replace(/^https?:\/\//, '')) + '</button>').join('') + '</div></div>') +
         '<div class="card flat"><h3>' + esc(G.tagline) + '</h3><ol class="k-how">' + G.how.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ol></div></div>' +
         '<div class="stack"><div class="card"><h2>' + s.players.length + ' of ' + s.maxPlayers + ' seats</h2>' + (seats || '<p class="soft">Waiting for the first player to scan the code.</p>') +
-        '<div class="row" style="margin-top:.8rem"><button class="btn ghost small" data-cmd="addBot"' + (s.players.length >= s.maxPlayers ? ' disabled' : '') + '>Add a practice bot</button></div>' + (G.lobbyNote ? '<p class="soft" style="margin-top:.6rem">' + esc(G.lobbyNote) + '</p>' : '') + '</div>' +
+        (G.lobbyNote ? '<p class="soft" style="margin-top:.6rem">' + esc(G.lobbyNote) + '</p>' : '') + '</div>' +
         '<div class="card"><div class="kicker">Time allowed for each decision</div><div class="seg">' + s.timers.map((t) => '<button data-cmd="timer" data-sec="' + t + '" aria-pressed="' + (s.timerSec === t) + '">' + (t ? t + ' s' : 'No limit') + '</button>').join('') + '</div></div></div></div>';
       foot = '<div class="footbar">' + (error ? '<div class="error">' + esc(error) + '</div>' : '') + '<div class="grow"></div><button class="btn" data-cmd="start"' + (s.players.length < s.minPlayers ? ' disabled' : '') + '>Start the game</button></div>';
     } else {
       const side = '<div class="card flat"><h3>' + esc(G.sideTitle || 'Players') + '</h3>' + s.players.map((p) => '<div class="co-row"><div class="name">' + dot(p.colour) + '<span class="t">' + esc(p.name) + '</span></div><div class="badges">' +
-        (s.decision ? (p.done ? '<span class="tag mint">locked in</span>' : '<span class="tag yellow">deciding</span>') : '') + '</div><div class="meters">' + (G.meter ? G.meter(s, p) : '') + (p.bot ? '<span>bot</span>' : p.online ? '' : '<span>away</span>') + '</div></div>').join('') + '</div>' + (G.side ? G.side(s) : '');
+        (s.decision ? (p.done ? '<span class="tag mint">locked in</span>' : '<span class="tag yellow">deciding</span>') : '') + '</div><div class="meters">' + (G.meter ? G.meter(s, p) : '') + (p.online ? '' : '<span>away</span>') + '</div></div>').join('') + '</div>' + (G.side ? G.side(s) : '');
       main = '<div class="stage-grid"><div class="stage">' + G.host(s) + '</div><div class="side">' + side + '</div></div>';
       deadline = s.remainingMs !== null && s.remainingMs !== undefined ? Date.now() + s.remainingMs : 0;
       foot = '<div class="footbar">' + (error ? '<div class="error">' + esc(error) + '</div>' : '') + '<div class="grow soft">' + (s.decision ? 'Waiting for ' + s.players.filter((p) => !p.done).map((p) => esc(p.name)).join(', ') : '') + '</div>' +
