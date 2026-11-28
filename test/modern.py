@@ -3,6 +3,7 @@
 Run against a local experimental server (default http://127.0.0.1:3190).
 """
 import os
+import re
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
@@ -51,13 +52,18 @@ with sync_playwright() as pw:
     host.get_by_role('button', name='Start the game').click()
     expect(player.locator('#m-stage-heading')).to_be_visible()
     expect(host.locator('.m-side .m-director')).to_have_count(6)
-    expect(player.get_by_text('New to the board?', exact=False)).to_be_visible()
+    expect(player.locator('.m-role')).to_contain_text('Your role')
+    expect(player.locator('.m-learn')).to_contain_text('Everyone chooses whether to share')
     expect(player.locator('#m-hud-revenue strong')).to_have_text('—')
     expect(player.locator('#m-hud-cash strong')).to_have_text('£12m')
     expect(player.locator('[data-submit]')).to_be_disabled()
     player.screenshot(path=shots / 'modern-first-phone.png')
 
-    player.get_by_role('button', name='Dismiss guide suggestion').click()
+    player.get_by_role('button', name='Interface settings').click()
+    player.locator('#m-guide-toggle').click()
+    expect(player.locator('#m-guide-toggle')).to_have_attribute('aria-pressed', 'false')
+    player.get_by_role('button', name='Close settings').click()
+    expect(player.get_by_text('Good to know', exact=True)).to_have_count(0)
     player.locator('#m-report-share').click()
     expect(player.locator('[data-submit]')).to_be_enabled()
     player.locator('#m-hud-cash').click()
@@ -71,13 +77,20 @@ with sync_playwright() as pw:
         request(room + '/act', {'pid': seat['pid'], 'token': seat['token'], 'sub': {'table': True}})
 
     expect(player.locator('#m-vote-A')).to_be_visible()
+    expect(player.locator('#m-budget-safety')).to_have_count(0)
+    expect(player.get_by_role('button', name='Next: choose budget')).to_be_disabled()
     player.locator('#m-vote-A').click()
+    player.get_by_role('button', name='Next: choose budget').click()
+    expect(player.locator('#m-stage-heading')).to_have_text('Allocate £1m')
+    expect(player.locator('[data-submit]')).to_be_disabled()
     player.locator('#m-budget-safety').click()
     apply_interface(player, 'Classic UI')
     expect(player.locator('.p-main .choice[data-set="vote"][aria-pressed="true"]')).to_have_count(1)
     expect(player.locator('.p-main .choice[data-set="chip"][aria-pressed="true"]')).to_have_count(1)
     apply_interface(player, 'Modern UI (Experimental)')
+    player.get_by_role('button', name='Change vote').click()
     expect(player.locator('#m-vote-A')).to_have_attribute('aria-pressed', 'true')
+    player.get_by_role('button', name='Next: choose budget').click()
     expect(player.locator('#m-budget-safety')).to_have_attribute('aria-pressed', 'true')
     player.locator('[data-submit]').click()
     expect(player.get_by_text('Vote submitted')).to_be_visible()
@@ -117,6 +130,11 @@ with sync_playwright() as pw:
     current = state()
     assert len(current['history']) >= 4, current['history']
     previous = current['history'][-1]['ledger']
+    expect(host.locator('.m-direction')).to_contain_text(re.compile(r'\bcash\b', re.I))
+    expect(host.locator('#m-hud-profit .m-trend')).to_contain_text('Q' + str(len(current['history'])))
+    if current['phase'] == 'result':
+        expect(host.get_by_text('Decision estimate', exact=True)).to_be_visible()
+        expect(host.get_by_role('button', name=re.compile(r'^Quarterly cash change'))).to_be_visible()
     host.locator('#m-hud-revenue').click()
     expect(host.locator('#m-inspect-heading')).to_have_text('Revenue')
     expect(host.get_by_text('Pack sales', exact=True)).to_be_visible()
@@ -151,7 +169,7 @@ with sync_playwright() as pw:
     assert player.evaluate('document.documentElement.scrollWidth <= innerWidth')
     player.keyboard.press('Escape')
     expect(player.locator('#m-stage-heading')).to_be_visible()
-    expect(player.get_by_text('New to the board?', exact=False)).to_have_count(0)
+    expect(player.get_by_text('Good to know', exact=True)).to_have_count(0)
     if not state()['final']:
         command('end')
     expect(player.get_by_role('heading', name='Final scores')).to_be_visible()

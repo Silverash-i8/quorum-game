@@ -1,5 +1,16 @@
 # QUORUM experimental interface
 
+## Second iteration
+
+Available in production via the opt-in Modern UI. Classic remains the default.
+
+- Restored the Classic cobalt, white and yellow colours in Modern.
+- Made cash, valuation and profit or loss the primary company figures. The HUD states how cash and value moved and calls out urgent warnings or bills due.
+- Added a role cue and a clearer join-to-first-report handoff. The vote and budget are two steps in the phone interface and still submit together.
+- Moved full trade-offs and evidence into context views. The player sees their own report, incentive and relevant public evidence while making the decision.
+- First-game guidance appears where it applies in Q1 and Q2. Turn it off or on in Interface settings.
+- [First-quarter walkthrough and remaining questions](PLAYTEST-WALKTHROUGH.md)
+
 ## Baseline
 
 The pre-redesign release is QUORUM 2.2 at `bfe1cc1`, tagged `stable-before-experimental-ui-v2`.

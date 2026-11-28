@@ -21,9 +21,15 @@ const Modern = (() => {
   }
   function savePreference(modern) { store.set(prefKey(), modern ? 'modern' : 'classic'); }
   const ui = { page: '', trail: [], scroll: {}, period: {}, query: '', scope: store.get('quorum.history.scope') || 'all',
-    order: store.get('quorum.history.order') || 'newest', pin: store.get('quorum.hud.pin') || '', hint: !store.get('quorum.hint.dismissed'), state: null };
+    order: store.get('quorum.history.order') || 'newest', pin: store.get('quorum.hud.pin') || '', hint: !store.get('quorum.hint.dismissed'), state: null, budget: false };
   const selected = () => ui.page;
-  function reset() { Object.assign(ui, { page: '', trail: [], scroll: {}, period: {}, query: '', state: null }); }
+  function phaseChanged() {
+    ui.budget = false;
+    ui.scroll[''] = 0;
+    if (['options', 'evidence'].includes(ui.page)) ui.page = '';
+    ui.trail = ui.trail.filter((page) => !['options', 'evidence'].includes(page));
+  }
+  function reset() { Object.assign(ui, { page: '', trail: [], scroll: {}, period: {}, query: '', state: null, budget: false }); }
   function navigate(page, draw) {
     const previous = ui.page;
     ui.scroll[previous] = window.scrollY;
@@ -40,7 +46,8 @@ const Modern = (() => {
   const button = (target, title, cls = 'm-link') => '<button type="button" class="' + cls + '"' + attr('modern', target) + '>' + title + '</button>';
   const utility = (modern) => '<div class="m-utility"><button class="m-settings" id="m-settings-button" type="button" data-settings>Interface settings' + (modern ? ' <span>Experimental</span>' : '') + '</button></div>';
   const settings = (modern) => '<dialog id="interface-settings" class="m-dialog" aria-labelledby="m-settings-heading"><form method="dialog"><button class="m-close" aria-label="Close settings" autofocus>×</button></form><h2 id="m-settings-heading">Interface settings</h2><p>This setting applies to this screen. Your room, seat and game progress carry over.</p><div class="m-settings-options">' +
-    [['classic', 'Classic UI'], ['modern', 'Modern UI (Experimental)']].map(([value, title]) => '<button type="button" class="m-settings-choice" data-interface="' + value + '" aria-pressed="' + (modern === (value === 'modern')) + '">' + title + '</button>').join('') + '</div></dialog>';
+    [['classic', 'Classic UI'], ['modern', 'Modern UI (Experimental)']].map(([value, title]) => '<button type="button" class="m-settings-choice" data-interface="' + value + '" aria-pressed="' + (modern === (value === 'modern')) + '">' + title + '</button>').join('') + '</div>' +
+    (modern && roomMode() === 'play' ? '<button type="button" id="m-guide-toggle" class="m-settings-choice m-guidance-toggle" data-modern="toggle-guide" aria-pressed="' + ui.hint + '">First-game guidance · ' + (ui.hint ? 'On' : 'Off') + '</button>' : '') + '</dialog>';
   const metrics = {
     cash: { label: 'Available cash', short: 'Cash', explain: 'Cash in the bank. A company can make a profit and still run short of cash when bills come due.' },
     value: { label: 'Company valuation', short: 'Valuation', explain: 'The game combines cash, orders and the test rig’s book value, then subtracts deferred supplier bills. It uses this figure for the shared part of each director’s score.' },
@@ -71,18 +78,16 @@ const Modern = (() => {
   const row = (label, value, className = '') => '<div class="m-data-row ' + className + '"><span>' + label + '</span><strong>' + value + '</strong></div>';
   const heading = (id, title, subtitle = '') => '<h1 id="' + id + '" tabindex="-1">' + esc(title) + '</h1>' + (subtitle ? '<p class="m-copy">' + esc(subtitle) + '</p>' : '');
   const empty = (text) => '<p class="m-empty">' + esc(text) + '</p>';
-  function spark(values) {
-    if (values.length < 2) return '';
-    const max = Math.max(1, ...values.map(Math.abs));
-    return '<span class="m-spark" aria-hidden="true">' + values.map((v) => '<i class="' + tone(v) + '" style="--height:' + Math.max(10, Math.abs(v) * 100 / max) + '%"></i>').join('') + '</span>';
-  }
-  function metricTile(key, rows) {
+  function metricTile(key, rows, primary = false) {
     const metric = metrics[key], values = rows.filter((r) => Number.isFinite(r[key])), latest = values.at(-1), prior = values.at(-2);
     const change = latest && prior ? latest[key] - prior[key] : null;
-    const label = latest ? metric.label + ', ' + fmt(key, latest[key]) + ', ' + quarterLabel(latest.q) : metric.label + ', available after the first quarter';
-    return '<button class="m-metric ' + (key === 'cash' ? 'm-cash' : '') + '" id="m-hud-' + key + '" type="button" data-modern="' + key + '" aria-label="' + esc(label) + '"' +
+    const label = latest ? metric.label + ', ' + fmt(key, latest[key]) : metric.label;
+    const caption = key === 'profit' ? latest ? 'Q' + latest.q + ' · ' + (latest.profit > 0 ? 'Profit' : latest.profit < 0 ? 'Loss' : 'Break-even') : 'After the first quarter'
+      : change !== null ? (change === 0 ? 'No change' : signed(change, metric.format || cash)) + ' vs ' + (prior.q ? quarterLabel(prior.q) : 'opening') : 'Opening balance';
+    const accessible = label + (primary ? ' · ' + caption : latest ? ', ' + quarterLabel(latest.q) : ', available after the first quarter');
+    return '<button class="m-metric' + (primary ? ' m-metric-primary' : '') + '" id="m-hud-' + key + '" type="button" data-modern="' + key + '" aria-label="' + esc(accessible) + '"' +
       (ui.page === key ? ' aria-current="true"' : '') + ' title="' + esc(label + '. ' + metric.explain) + '"><span class="m-metric-label">' + metric.short + '</span><strong>' + fmt(key, latest?.[key]) + '</strong>' +
-      (change !== null ? '<span class="m-trend ' + tone(change) + '">' + signed(change, metric.format || cash) + '</span>' : '') + spark(values.map((r) => r[key]).slice(-5)) + '</button>';
+      (primary ? '<span class="m-trend ' + tone(key === 'profit' ? latest?.profit : change) + '">' + esc(caption) + '</span>' : '') + '</button>';
   }
   function notifications(s) {
     const out = [];
@@ -99,19 +104,33 @@ const Modern = (() => {
     if (s.final?.endedEarly) out.push({ kind: 'Completed', key: 'activity', title: 'Game ended early', reason: 'Results cover ' + plural(s.history.length, 'completed quarter') + '.' });
     return out;
   }
+  function direction(rows) {
+    const last = rows.at(-1), prior = rows.at(-2);
+    if (!prior || prior.cash == null) return 'Opening position';
+    const dx = last.cash - prior.cash, dv = last.value - prior.value;
+    if (dx === 0 && dv === 0) return 'Cash and value unchanged';
+    if (dx === 0) return dv > 0 ? 'Value up · cash steady' : 'Value down · cash steady';
+    if (dv === 0) return dx > 0 ? 'Cash up · value steady' : 'Cash down · value steady';
+    if (Math.sign(dx) === Math.sign(dv)) return dx > 0 ? 'Cash and value up' : 'Cash and value down';
+    return dx > 0 ? 'Cash up · value down' : 'Cash down · value up';
+  }
   function hud(s, mode, rows, network) {
-    const alerts = notifications(s), first = alerts[0], last = rows.at(-1);
-    const dates = s.phase === 'final' ? 'Results · ' + plural(s.history.length, 'quarter') : 'Q' + s.quarter + ' / ' + s.quarters;
-    return '<header class="m-hud"><div class="m-top"><div class="m-brand"><i aria-hidden="true"></i><span>QUORUM</span><small>' + (mode === 'host' ? 'Boardroom' : esc(s.me.name)) + '</small></div>' +
+    const alerts = notifications(s), urgent = alerts.find((entry) => entry.kind === 'Critical'), due = alerts.find((entry) => entry.kind === 'Due next quarter');
+    const notice = urgent || due;
+    const dates = s.phase === 'final' ? 'Final' : 'Q' + s.quarter + '/' + s.quarters;
+    return '<header class="m-hud"><div class="m-top"><div class="m-brand"><span>QUORUM</span><small>' + dates + '</small>' +
+      (network.deadline && s.decision ? '<span id="k-timer" class="m-clock" aria-label="Time remaining"></span>' : '') + '</div>' +
       '<div class="m-top-tools">' + button('search', '<span aria-hidden="true">⌕</span><span class="m-tool-label">Search</span>', 'm-tool') +
       button('guide', '<span aria-hidden="true">?</span><span class="m-sr">Game guide</span>', 'm-tool') + '<button id="m-settings-button" class="m-tool" type="button" data-settings aria-label="Interface settings" title="Interface settings · Modern experimental"><span aria-hidden="true">⚙</span></button></div></div>' +
-      '<div class="m-metrics">' + ['cash', 'value', 'revenue', 'profit', 'flow'].concat(pinnable.includes(ui.pin) ? [ui.pin] : []).map((key) => metricTile(key, rows)).join('') +
-      '<div class="m-time"><span class="m-metric-label">' + (s.phase === 'final' ? 'Game closed' : 'In-game date') + '</span><strong>' + dates + '</strong>' +
-      (network.deadline && s.decision ? '<span id="k-timer" class="m-clock" aria-label="Time remaining"></span>' : '<span class="m-time-sub">' + (last.q ? 'Accounts through Q' + last.q : 'Opening position') + '</span>') + '</div></div>' +
-      '<div class="m-status ' + (first?.kind === 'Critical' || network.link === 'retry' ? 'm-status-critical' : '') + '">' +
-      button(network.link === 'retry' ? 'notifications' : first?.key || 'notifications', '<span class="m-status-dot" aria-hidden="true"></span>' + (network.link === 'retry' ? 'Reconnecting' : first ? esc(first.title) : 'No current alerts') + ' <span aria-hidden="true">↗</span>', 'm-status-link') +
-      '<div class="m-status-tools">' + (first ? button('notifications', 'Alerts' + (alerts.length > 1 ? ' ' + alerts.length : ''), 'm-status-link m-quiet') : '') +
-      button('board', 'Board', 'm-status-link') + button('risks', esc(s.co.incidents + '/' + s.maxIncidents + ' incidents'), 'm-status-link m-quiet') + '</div></div></header>';
+      '<div class="m-metrics">' + ['cash', 'value', 'profit'].map((key) => metricTile(key, rows, true)).join('') + '</div>' +
+      '<div class="m-status ' + (urgent || network.link === 'retry' ? 'm-status-critical' : '') + '">' +
+      '<strong class="m-direction">' + esc(direction(rows)) + '</strong>' +
+      (notice || network.link === 'retry' ? button(network.link === 'retry' ? 'notifications' : notice.key, '<span class="m-status-dot" aria-hidden="true"></span>' + (network.link === 'retry' ? 'Reconnecting' : esc(notice.title)) + ' <span aria-hidden="true">↗</span>', 'm-status-link m-priority-alert') :
+        '<span class="m-all-clear">No urgent alerts</span>') + '</div>' +
+      '<div class="m-secondary-hud">' + ['revenue', 'flow'].concat(pinnable.includes(ui.pin) ? [ui.pin] : []).map((key) => metricTile(key, rows)).join('') +
+      '<div class="m-status-tools">' + button('notifications', 'Alerts' + (alerts.length ? ' ' + alerts.length : ''), 'm-status-link m-quiet') +
+      button(mode === 'host' ? 'board' : 'director-' + s.me.id, mode === 'host' ? 'Board' : 'My role', 'm-status-link m-quiet') +
+      button('risks', esc(s.co.incidents + '/' + s.maxIncidents) + ' <span class="m-sr">incidents</span>', 'm-status-link m-quiet') + '</div></div></header>';
   }
   function chart(key, values, chosen) {
     if (!values.length) return '';
@@ -171,7 +190,8 @@ const Modern = (() => {
     const detail = s.final?.scores.find((r) => r.pid === pid) || (m?.id === pid ? { ...m, end: m.endNow } : null);
     return heading('m-inspect-heading', p.name, p.roleName) + '<div class="m-data">' + row(s.final ? 'Final score' : 'Provisional score', p.provisional) + row('Reports shared', p.tabledN) +
       (detail ? row('Share of company value', detail.share) + row('Vote bonuses', detail.bonus) + row('Board reviews', detail.team) + row('Role bonus', detail.end) + row('Integrity', detail.integrity) : row('Vote and review bonuses', p.bonus)) +
-      row('Penalties', '−' + p.penalty) + '</div>' + (m?.id === pid && !s.final ? '<p class="m-copy">' + esc(m.end) + '.</p>' : '');
+      row('Penalties', '−' + p.penalty) + '</div>' + (m?.id === pid && !s.final ? '<p class="m-copy">' + esc(m.end) + '.</p>' : '') +
+      '<div class="m-related">' + button('board', 'The whole board') + button('activity', 'Company activity') + '</div>';
   }
   const notices = (s) => notifications(s).map((n) => '<li><span class="m-tag">' + esc(n.kind) + '</span>' + button(n.key, esc(n.title)) + '<p>' + esc(n.reason) + '</p></li>').join('');
   function noticeView(s) {
@@ -235,6 +255,10 @@ const Modern = (() => {
     else if (page === 'search') body = search(s);
     else if (page === 'guide') body = guide(s);
     else if (page === 'risks' || page.startsWith('risk-')) body = riskView(s, page.slice(5));
+    else if (page === 'options') body = heading('m-inspect-heading', 'Compare the options', s.item.story) +
+      '<div class="m-options">' + s.item.options.map((o) => option(s, o)).join('') + '</div><p class="m-copy">These are the board’s estimates. Reports may reveal risks beyond the figures shown.</p>';
+    else if (page === 'evidence') body = heading('m-inspect-heading', 'Decision evidence') +
+      (s.me ? privateBrief(s) : '') + (s.phase === 'vote' ? '<section class="m-section"><h2>Shared with the board</h2>' + evidence(s, !!s.me) + '</section>' : '');
     else if (page.startsWith('director-')) body = scoreView(s, page.slice(9));
     else if (page.startsWith('quarter-')) body = quarterView(s, Number(page.slice(8)));
     else body = scoreView(s);
@@ -254,7 +278,14 @@ const Modern = (() => {
   function action(t, draw) {
     const target = t.dataset.modern;
     if (target === 'period') { ui.period[ui.page] = Number(t.dataset.quarter); draw(); return; }
-    if (target === 'dismiss-hint') { ui.hint = false; store.set('quorum.hint.dismissed', true); draw(); return; }
+    if (target === 'toggle-guide') { ui.hint = !ui.hint; store.set('quorum.hint.dismissed', !ui.hint); draw(); return; }
+    if (target === 'vote-budget' || target === 'vote-options') {
+      ui.budget = target === 'vote-budget';
+      draw();
+      window.scrollTo(0, 0);
+      document.getElementById('m-stage-heading')?.focus({ preventScroll: true });
+      return;
+    }
     if (target.startsWith('pin-')) {
       const key = target.slice(4); ui.pin = ui.pin === key ? '' : key; store.set('quorum.hud.pin', ui.pin); draw(); return;
     }
@@ -274,8 +305,8 @@ const Modern = (() => {
     const bonus = s.me?.bonusIf[opt.key];
     const others = opt.stakes.filter((role) => role !== s.me?.roleName);
     const content = '<span class="m-option-letter">' + opt.key + '</span><span class="m-option-body"><strong>' + esc(opt.label) + '</strong><span>' + esc(opt.shown) + '</span>' +
-      '<small>' + (opt.touches.length ? esc(opt.touches.join(' · ')) : 'No risk gauge affected') + '</small>' +
-      (others.length ? '<small>' + (s.me ? 'Other bonuses · ' : 'Bonuses · ') + esc(others.join(', ')) + '</small>' : '') + '</span>' +
+      (opt.touches.length || !interactive ? '<small>' + (opt.touches.length ? 'Risk areas · ' + esc(opt.touches.join(' · ')) : 'No direct change to a risk gauge') + '</small>' : '') +
+      (others.length && !interactive ? '<small>' + (s.me ? 'Other bonuses · ' : 'Bonuses · ') + esc(others.join(', ')) + '</small>' : '') + '</span>' +
       (bonus ? '<span class="m-option-bonus" title="Your bonus if this option passes">+' + bonus + ' pts</span>' : '');
     return interactive ? '<button type="button" id="m-vote-' + opt.key + '" class="m-option" data-set="vote" data-val=\'' + JSON.stringify(opt.key) + '\' aria-pressed="' + (selected === opt.key) + '">' + content + '</button>' : '<div class="m-option">' + content + '</div>';
   }
@@ -300,22 +331,57 @@ const Modern = (() => {
     return '<p class="m-incentive"><strong>+' + plural(bonus, 'point') + '</strong> if the board chooses ' + esc(options.map((option) => option.label).join(' or ')) + '.</p>';
   }
   function locked(s) {
-    return '<div class="m-lock"><div><strong>' + (s.phase === 'vote' ? 'Vote submitted' : 'Report choice submitted') + '</strong><p>Waiting for the other directors.</p></div><button class="m-button m-secondary" data-edit>Change choice</button></div>';
+    const waiting = s.players.filter((p) => !p.done).length;
+    const next = s.phase === 'vote' ? 'The outcome appears once voting closes.' : 'You’ll vote once everyone has finished their report choice.';
+    return '<div class="m-lock"><div><strong>' + (s.phase === 'vote' ? 'Vote submitted' : 'Report choice submitted') + '</strong><p>Waiting for ' + plural(waiting, 'director') + '. ' + next + '</p></div><button class="m-button m-secondary" data-edit>Change choice</button></div>';
+  }
+  function learning(s, text) {
+    return ui.hint && s.quarter <= 2 ? '<p class="m-learn"><strong>Good to know</strong> ' + esc(text) + '</p>' : '';
+  }
+  function roleLine(s) {
+    return '<div class="m-role"><span>Your role</span>' + button('director-' + s.me.id, esc(s.me.roleName) + (s.chair === s.me.id ? ' · Chair' : '')) + '</div>';
+  }
+  function playerFooter(s, draft, busy, error) {
+    const needsBudget = s.phase === 'vote' && ui.budget && draft.vote;
+    const next = s.phase === 'vote' && !needsBudget;
+    const label = next ? 'Next: choose budget' : needsBudget ? 'Cast vote' : 'Confirm report choice';
+    const ready = !busy && (next ? draft.vote : needsBudget ? draft.chip : draft.table !== null);
+    const help = next ? 'Choose one option. Your vote stays private.' :
+      needsBudget ? (draft.chip ? 'Ready. Your vote and budget go in together.' : 'Choose where your £1m goes.') :
+      (draft.table === null ? 'Choose whether to share your report.' : draft.table ? 'The board will see your report before voting.' : 'Your report will stay private.');
+    return '<div class="p-foot m-player-foot">' + (error ? '<div class="error" role="alert">' + esc(error) + '</div>' : '') +
+      '<p>' + help + '</p><button class="btn wide"' + (next ? ' data-modern="vote-budget"' : ' data-submit') + (ready ? '' : ' disabled') + '>' + label + '</button></div>';
   }
   function play(s, draft, isLocked) {
     if (s.phase === 'result') return result(s);
     if (s.phase === 'final') return finish(s);
-    const top = timeline(s) + stage(s, s.item.title, s.item.story);
-    if (isLocked) return top + locked(s) + (s.phase === 'brief' ? privateBrief(s) : '<h2>Board evidence</h2>' + evidence(s, true) + privateBrief(s));
-    if (s.phase === 'brief') return top + privateBrief(s) + incentive(s) + '<div class="m-pick"><h2>Share your report?</h2>' +
+    const intro = roleLine(s) + timeline(s);
+    const context = '<div class="m-related m-decision-links">' + button('options', 'Compare trade-offs') + button('evidence', s.phase === 'brief' ? 'Your report' : 'Read all evidence') + '</div>';
+    if (isLocked) return intro + stage(s, s.item.title, '') + locked(s) + context;
+    if (s.phase === 'brief') return intro + stage(s, s.item.title, s.item.story) + privateBrief(s) + incentive(s) + '<div class="m-pick"><h2>Share your report?</h2><div class="m-report-choices">' +
       playerChoice('m-report-share', 'table', true, 'Share with the board', s.me.report.material ? '+1 integrity point' : 'Display your report on the board screen', draft.table) +
-      playerChoice('m-report-keep', 'table', false, 'Keep it private', s.me.report.material ? 'If the board ignores this warning, the audit can take points and the decision bonus.' : '', draft.table) + '</div>' +
-      '<section class="m-section"><h2>What the board can decide</h2><div class="m-options">' + s.item.options.map((o) => option(s, o)).join('') + '</div></section>';
-    return top + '<section class="m-section"><h2>Board evidence</h2>' + evidence(s, true) + '</section><div class="m-pick"><h2>Choose your vote</h2><div class="m-options">' +
-      s.item.options.map((o) => option(s, o, draft.vote, true)).join('') + '</div></div><div class="m-pick"><h2>Allocate £1m</h2><p class="m-copy">' +
-      (s.checkIn === 0 ? 'Incidents are checked this quarter. Spending lowers a risk by one.' : 'Choose a risk to reduce or hold the cash for later.') + '</p><div class="m-budget">' +
+      playerChoice('m-report-keep', 'table', false, 'Keep it private', s.me.report.material ? 'The audit can penalise a withheld warning.' : 'Only you can see it', draft.table) + '</div></div>' +
+      '<div class="m-related m-decision-links">' + button('options', 'Compare trade-offs') + '</div>' +
+      learning(s, 'Everyone chooses whether to share before the vote.');
+    if (!ui.budget || !draft.vote) {
+      const shared = s.tabledReports.filter((r) => r.pid !== s.me.id);
+      const highlighted = shared.find((r) => r.material);
+      return intro + stage(s, s.item.title, s.item.story) + '<div class="m-pick"><h2>1 of 2 · Choose your vote</h2><div class="m-options">' +
+        s.item.options.map((o) => option(s, o, draft.vote, true)).join('') + '</div></div>' +
+        (highlighted ? '<div class="m-evidence-preview"><strong>Shared evidence · ' + esc(highlighted.source || highlighted.roleName) + '</strong><p>' + esc(highlighted.text) + '</p></div>' : '') +
+        '<div class="m-related m-decision-links">' + button('evidence', shared.length ? 'Read ' + plural(shared.length, 'shared report') + ' and yours' : 'Revisit your report') +
+        button('options', 'Compare trade-offs and bonuses') + '</div>' +
+        learning(s, 'Talk to the board before voting. ' + (s.chair === s.me.id ? 'Your chair vote breaks a tie you are part of.' : playerName(s, s.chair) + ' chairs this vote.'));
+    }
+    const choice = s.item.options.find((o) => o.key === draft.vote);
+    const high = Object.keys(s.gauges).filter((key) => s.co.bands[key] === 'high');
+    return intro + heading('m-stage-heading', 'Allocate £1m', '2 of 2 · Choose a risk to reduce or leave the money in the company.') +
+      '<div class="m-vote-recap"><span>Your vote <strong>' + esc(choice.label) + '</strong></span>' + button('vote-options', 'Change vote') + '</div>' +
+      '<div class="m-pick"><div class="m-budget" aria-label="Budget destinations">' +
       Object.keys(s.gauges).map((k) => playerChoice('m-budget-' + k, 'chip', k, esc(s.gauges[k].chip), esc(s.gauges[k].name + ' · ' + s.co.bands[k]), draft.chip)).join('') +
-      playerChoice('m-budget-reserve', 'chip', 'reserve', 'Keep the cash', 'Spend £1m less', draft.chip) + '</div></div>' + privateBrief(s);
+      playerChoice('m-budget-reserve', 'chip', 'reserve', 'Keep the cash', 'Spend £1m less', draft.chip) + '</div></div>' +
+      (high.length ? '<p class="m-learn"><strong>High exposure</strong> ' + esc(high.map((key) => s.gauges[key].name).join(', ')) + '</p>' : '') +
+      learning(s, s.checkIn === 0 ? 'Incidents are checked this quarter. Spending lowers the chosen risk before the check.' : 'Spending reduces the chosen risk by one. Keeping the cash helps the company pay later bills.') + context;
   }
   function host(s) {
     if (s.phase === 'result') return result(s);
@@ -336,8 +402,12 @@ const Modern = (() => {
   function result(s) {
     const r = s.result;
     const changes = Object.keys(s.gauges).filter((key) => r.bandsBefore[key] !== s.co.bands[key]);
-    return timeline(s) + stage(s, r.label, r.lost || r.shown) + '<div class="m-outcome">' +
-      [['cash', r.delta.cash], ['orders', r.delta.orders], ['profit', r.ledger?.profit]].map(([k, v]) => button(k, '<small>' + metrics[k].short + '</small><strong class="' + tone(v) + '">' + (v == null ? '—' : signed(v, metrics[k].format || cash)) + '</strong>', 'm-outcome-stat')).join('') + '</div>' +
+    const earned = r.bonuses.find((b) => b.pid === s.me?.id);
+    return (s.me ? roleLine(s) : '') + timeline(s) + stage(s, r.label, r.lost) +
+      '<p class="m-estimate"><span>Decision estimate</span> <strong>' + esc(r.shown) + '</strong></p>' +
+      (s.me ? '<p class="m-next">' + (r.lost || s.quarter === s.quarters ? 'The host will reveal the final scores next.' : 'The host will open Q' + (s.quarter + 1) + ' next. Review what changed below.') +
+        (earned ? ' This decision earned you +' + plural(earned.n, 'vote point') + '.' : '') + '</p>' : '') + '<div class="m-outcome">' +
+      [['cash', r.delta.cash, 'Quarterly cash change'], ['orders', r.delta.orders, 'Order change'], ['profit', r.ledger?.profit, 'Quarterly profit / loss']].map(([k, v, label]) => button(k, '<small>' + label + '</small><strong class="' + tone(v) + '">' + (v == null ? '—' : signed(v, metrics[k].format || cash)) + '</strong>', 'm-outcome-stat')).join('') + '</div>' +
       '<div class="m-results-grid"><section class="m-section"><h2>Board vote</h2><div class="m-data">' + r.votes.map((amount, i) => row(esc(s.item.options[i].label), plural(amount, 'vote'))).join('') + '</div>' +
       (r.casting ? '<p class="m-copy">Tie settled by ' + esc(playerName(s, r.casting)) + '.</p>' : r.tiedCautious ? '<p class="m-copy">The chair backed neither leader, so the more cautious option passed.</p>' : '') + '</section>' +
       '<section class="m-section"><h2>Budgets and bonuses</h2><div class="m-data">' +
@@ -358,14 +428,13 @@ const Modern = (() => {
   function active(s, mode, stageHtml, foot, joinUrl, network) {
     ui.state = s;
     const rows = periods(s);
-    const hint = ui.hint && mode === 'play' && s.quarter === 1 && !s.final ? '<div class="m-hint"><span>New to the board? ' + button('guide', 'See how a quarter works') + '</span>' + button('dismiss-hint', '<span aria-hidden="true">×</span><span class="m-sr">Dismiss guide suggestion</span>', 'm-tool') + '</div>' : '';
-    return '<div class="m-shell">' + hud(s, mode, rows, network) + '<div class="m-workspace' + (ui.page ? ' m-inspecting' : '') + '">' +
-      (ui.page ? inspector(s, rows) : '<main class="m-stage">' + hint + stageHtml + '</main>') +
-      '<aside class="m-side"><div class="m-side-label">The board' + (s.me ? ' · ' + esc(s.me.roleName) : '') + '</div>' + boardRows(s) +
+    return '<div class="m-shell">' + hud(s, mode, rows, network) + '<div class="m-workspace' + (ui.page ? ' m-inspecting' : '') + (mode === 'play' ? ' m-player-workspace' : '') + '">' +
+      (ui.page ? inspector(s, rows) : '<main class="m-stage">' + stageHtml + '</main>') +
+      (mode === 'host' ? '<aside class="m-side"><div class="m-side-label">The board</div>' + boardRows(s) +
       '<div class="m-side-label">Risk exposure</div>' + riskRows(s) +
       '<div class="m-related">' + button('activity', 'Company activity') + button('expenses', 'Expenses') + '</div>' +
       (joinUrl && !s.final ? '<p class="m-invite"><strong>Join ' + esc(s.code) + '</strong> · <a href="' + esc(joinUrl) + '">' + esc(joinUrl.replace(/^https?:\/\//, '')) + '</a></p><div class="m-qr">' + App.qrSvg(joinUrl) + '</div>' : '') +
-      '</aside></div>' + (ui.page ? '' : foot || '') + '</div>';
+      '</aside>' : '') + '</div>' + (ui.page ? '' : foot || '') + '</div>';
   }
-  return { preference, savePreference, utility, settings, selected, reset, action, navigate, afterDraw, active, play, host };
+  return { preference, savePreference, utility, settings, selected, reset, phaseChanged, action, navigate, afterDraw, active, play, playerFooter, host };
 })();
