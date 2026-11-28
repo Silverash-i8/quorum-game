@@ -282,7 +282,7 @@ const spec = {
   pub: (g, p) => ({ role: p.role, roleKey: roleOf(p).key, roleName: roleOf(p).name, tabled: g.phase !== 'brief' && !!(g.cur.tabled || {})[p.id], tabledN: p.tabledN, bonus: p.bonus + p.team, penalty: p.penalty, provisional: g.final ? g.final.scores.find((score) => score.pid === p.id).total : g.lost ? 0 : provisional(g, p) }),
   host(g) {
     const it = item(g), co = g.co, left = R.checkEvery - 1 - (g.year % R.checkEvery);
-    return { quarter: g.year + 1, quarters: R.quarters, co: { cash: co.cash, orders: co.orders, incidents: co.incidents, bands: bandsOf(co), value: value(co), accounts: co.accounts },
+    return { quarter: g.year + 1, quarters: R.quarters, opening: { cash: R.start.cash, orders: R.start.orders }, co: { cash: co.cash, orders: co.orders, incidents: co.incidents, bands: bandsOf(co), value: value(co), accounts: co.accounts },
       gauges: Object.fromEntries(Object.keys(GAUGES).map((k) => [k, { name: GAUGES[k].name, chip: GAUGES[k].chip, owner: ROLES[ROLE[GAUGES[k].owner]].name, incident: R.incident[k] }])),
       maxIncidents: R.maxIncidents, checkIn: left, chair: chairOf(g).id, review: R.review, fixed: R.fixed,
       item: { kind: it.kind, title: it.title, story: it.story, options: it.options.map((x, i) => optionView(g, x, i)), reportsHeld: g.players.filter((p) => report(g, p).material).length },

@@ -5,6 +5,7 @@ const Kit = (() => {
   const game = 'quorum';
   const mode = window.KIT_MODE;
   const root = $('#app');
+  let modern = Modern.preference();
   let G = null, S = null, link = 'ok', busy = false, error = '', draft = {}, draftKey = '', editing = false, tick = null, deadline = 0;
 
   const money = (x) => (x < 0 ? '−' : '') + '£' + Math.abs(Math.round(x * 2) / 2) + 'm';
@@ -44,15 +45,17 @@ const Kit = (() => {
     H.code = r.code; H.key = r.hostKey; store.set('kit.host.' + game, { code: r.code, key: r.hostKey });
   }
   let poller = null;
+  function updateLink(status) { if (status !== link) { link = status; if (modern) draw(); } }
   function startHostPoll() {
     if (poller) poller.stop();
     poller = poll((v) => '/api/rooms/' + H.code + '/host?key=' + H.key + '&v=' + v, onState, async (st) => {
-      if (st && st.fatal) { store.del('kit.host.' + game); await newRoom(); startHostPoll(); } else { link = st; }
+      if (st && st.fatal) { store.del('kit.host.' + game); await newRoom(); startHostPoll(); } else updateLink(st);
     });
   }
   async function hostCmd(cmd, extra) {
     if (busy) return;
     if (cmd === 'end' && !window.confirm('End this game for everyone? Results will use completed quarters only.')) return;
+    if (modern && cmd === 'continue' && S?.decision && !window.confirm('Close this phase now? Directors who have not submitted will use the default choice.')) return;
     busy = true; error = '';
     if (cmd === 'new') { store.del('kit.host.' + game); S = null; await newRoom(); startHostPoll(); busy = false; return draw(); }
     const r = await api('POST', '/api/rooms/' + H.code + '/host', Object.assign({ key: H.key, cmd }, extra || {}));
@@ -62,7 +65,7 @@ const Kit = (() => {
   function hostDraw() {
     if (!S) return '<div class="host-wrap"><div class="topbar"><div class="wordmark">' + esc(G.title) + '</div></div><div class="stage"><p class="lede">' + (error ? esc(error) : 'Starting…') + '</p></div><div></div></div>';
     const s = S, lobby = s.phase === 'lobby', final = s.phase === 'final';
-    let top = '<div class="topbar"><div class="wordmark">' + esc(G.title) + '</div>' + (lobby ? '' : '<div class="chip" style="font-size:1.1rem;padding:.35rem .9rem">' + esc(G.progress(s)) + '</div>') + '<div class="grow"></div>' +
+    const top = modern && !lobby ? '' : '<div class="topbar"><div class="wordmark">' + esc(G.title) + '</div>' + (lobby ? '' : '<div class="chip" style="font-size:1.1rem;padding:.35rem .9rem">' + esc(G.progress(s)) + '</div>') + '<div class="grow"></div>' +
       (lobby ? '<a class="btn ghost small" href="/">Home</a>' : '<div class="join-mini"><div><div class="soft">' + esc(H.base.replace(/^https?:\/\//, '')) + '</div><div class="code">' + esc(s.code) + '</div></div><div class="qr">' + qrSvg(joinUrl()) + '</div></div>') + '</div>';
     let main, foot;
     if (lobby) {
@@ -79,16 +82,19 @@ const Kit = (() => {
         '<div class="card"><div class="kicker">Time allowed for each decision</div><div class="seg">' + s.timers.map((t) => '<button data-cmd="timer" data-sec="' + t + '" aria-pressed="' + (s.timerSec === t) + '">' + (t ? t + ' s' : 'No limit') + '</button>').join('') + '</div></div></div></div>';
       foot = '<div class="footbar">' + (error ? '<div class="error">' + esc(error) + '</div>' : '') + '<div class="grow"></div><button class="btn" data-cmd="start"' + (s.players.length < s.minPlayers ? ' disabled' : '') + '>Start the game</button></div>';
     } else {
-      const side = '<div class="card flat"><h3>' + esc(G.sideTitle || 'Players') + '</h3>' + s.players.map((p) => '<div class="co-row"><div class="name">' + dot(p.colour) + '<span class="t">' + esc(p.name) + '</span></div><div class="badges">' +
+      if (!modern) {
+        const side = '<div class="card flat"><h3>' + esc(G.sideTitle || 'Players') + '</h3>' + s.players.map((p) => '<div class="co-row"><div class="name">' + dot(p.colour) + '<span class="t">' + esc(p.name) + '</span></div><div class="badges">' +
         (s.decision ? (p.done ? '<span class="tag mint">locked in</span>' : '<span class="tag yellow">deciding</span>') : '') + '</div><div class="meters">' + (G.meter ? G.meter(s, p) : '') + (p.online ? '' : '<span>away</span>') + '</div></div>').join('') + '</div>' + (G.side ? G.side(s) : '');
-      main = '<div class="stage-grid"><div class="stage">' + G.host(s) + '</div><div class="side">' + side + '</div></div>';
+        main = '<div class="stage-grid"><div class="stage">' + G.host(s) + '</div><div class="side">' + side + '</div></div>';
+      }
       deadline = s.remainingMs !== null && s.remainingMs !== undefined ? Date.now() + s.remainingMs : 0;
       foot = '<div class="footbar">' + (error ? '<div class="error">' + esc(error) + '</div>' : '') + '<div class="grow soft">' + (s.decision ? 'Waiting for ' + s.players.filter((p) => !p.done).map((p) => esc(p.name)).join(', ') : '') + '</div>' +
-        (s.decision && deadline ? '<div class="timer" id="k-timer"></div>' : '') +
+        (!modern && s.decision && deadline ? '<div class="timer" id="k-timer"></div>' : '') +
         (final ? '<a class="btn ghost" href="/api/rooms/' + s.code + '/report.csv?key=' + H.key + '">Download the game report</a><button class="btn" data-cmd="new">Host a new game</button>'
           : (s.decision || (!s.result?.lost && s.quarter < s.quarters) ? '<button class="btn ghost" data-cmd="end">End game</button>' : '') +
             '<button class="btn' + (s.decision ? ' ghost' : '') + '" data-cmd="continue">' + (s.decision ? 'Close this round now' : esc((G.nextLabel && G.nextLabel(s)) || 'Continue')) + '</button>') + '</div>';
     }
+    if (modern && !lobby) return Modern.active(s, 'host', Modern.host(s), foot, H.base + '/j/' + H.code, { deadline, link });
     return '<div class="host-wrap">' + top + main + foot + '</div>';
   }
 
@@ -101,7 +107,7 @@ const Kit = (() => {
   function startPlayPoll() {
     if (poller) poller.stop();
     poller = poll((v) => '/api/rooms/' + P.code + '/player?pid=' + P.pid + '&token=' + P.token + '&v=' + v, onState, (st) => {
-      if (st && st.fatal) { store.del('kit.seat.' + P.code); P.pid = null; S = null; error = st.fatal; draw(); } else { link = st; }
+      if (st && st.fatal) { store.del('kit.seat.' + P.code); P.pid = null; S = null; error = st.fatal; draw(); } else updateLink(st);
     });
   }
   async function join(code, nm) {
@@ -134,40 +140,62 @@ const Kit = (() => {
     if (s.phase === 'lobby') main = '<h1>You are in</h1><div class="card stack"><p>Watch the big screen. The host starts the game when everyone has joined.</p><div class="row">' + s.players.map((p) => '<span class="chip">' + dot(p.colour) + esc(p.name) + '</span>').join('') + '</div></div>' +
       '<div class="card flat"><h3>' + esc(G.tagline) + '</h3><ol class="k-how">' + G.how.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ol></div>';
     else if (s.decision && G.idle && G.idle(s)) main = G.play(s, {});
-    else if (s.decision && me.sub && !editing) main = (G.playTop ? G.playTop(s) : '') + '<div class="card locked"><div class="display">Locked in</div><p class="soft" style="margin:.5rem 0 1rem">' + (G.lockedText ? G.lockedText(s) : 'Waiting for the others. You can still change your mind.') + '</p><button class="btn ghost" data-edit>Change my choice</button></div>';
+    else if (s.decision && me.sub && !editing) main = modern ? Modern.play(s, me.sub, true) : (G.playTop ? G.playTop(s) : '') + '<div class="card locked"><div class="display">Locked in</div><p class="soft" style="margin:.5rem 0 1rem">' + (G.lockedText ? G.lockedText(s) : 'Waiting for the others. You can still change your mind.') + '</p><button class="btn ghost" data-edit>Change my choice</button></div>';
     else {
       const key = s.phase + ':' + s.year;
       if (key !== draftKey) { draftKey = key; draft = s.decision && G.draft ? G.draft(s) : {}; }
-      main = G.play(s, draft);
+      main = modern ? Modern.play(s, draft) : G.play(s, draft);
       if (s.decision) { const pr = G.ready ? G.ready(s, draft) : true; foot = '<div class="p-foot">' + (error ? '<div class="error">' + esc(error) + '</div>' : '') + (typeof pr === 'string' ? '<div class="sum"><span>' + esc(pr) + '</span></div>' : '') + '<button class="btn wide" data-submit' + (pr !== true || busy ? ' disabled' : '') + '>' + esc((G.submitLabel && G.submitLabel(s)) || 'Lock in my choice') + '</button></div>'; }
     }
+    if (modern && s.phase !== 'lobby') return Modern.active(s, 'play', main, foot, '', { deadline: s.remainingMs != null, link });
     if (s.phase !== 'lobby' && G.playBelow) main += G.playBelow(s);
     return '<div class="phone-wrap">' + head + '<main class="p-main">' + main + '</main>' + foot + '</div>';
   }
 
   // ---------- shared
-  function onState(state) { const k = state.phase + ':' + state.year; if (S && S.phase + ':' + S.year !== k) { editing = false; error = ''; if (mode === 'play') window.scrollTo(0, 0); } S = state; draw(); }
+  function onState(state) { const k = state.phase + ':' + state.year; if (S && S.phase + ':' + S.year !== k) { editing = false; error = ''; if (mode === 'play' && (!modern || !Modern.selected())) window.scrollTo(0, 0); }
+    if (!S || S.code !== state.code) Modern.reset();
+    if (mode === 'play') deadline = state.remainingMs == null ? 0 : Date.now() + state.remainingMs;
+    S = state; draw(); }
   function draw() {
     if (!G) return;
-    const keep = document.activeElement && document.activeElement.id, val = keep && document.activeElement.value;
+    const keep = document.activeElement && document.activeElement.id;
     const vals = {}; root.querySelectorAll('input[id]').forEach((i) => { vals[i.id] = i.value; });
     const open = [...root.querySelectorAll('details[open][id]')].map((d) => d.id);
-    root.innerHTML = mode === 'host' ? hostDraw() : playDraw();
-    for (const id of Object.keys(vals)) { const i = document.getElementById(id); if (i && vals[id]) i.value = vals[id]; }
+    const settingsOpen = !!root.querySelector('#interface-settings[open]');
+    document.body.classList.toggle('ui-modern', modern);
+    const active = modern && S && S.phase !== 'lobby';
+    root.innerHTML = (active ? '' : Modern.utility(modern)) + (mode === 'host' ? hostDraw() : playDraw()) + Modern.settings(modern);
+    for (const id of Object.keys(vals)) { const i = document.getElementById(id); if (i) i.value = vals[id]; }
     for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
-    if (keep) { const el = document.getElementById(keep); if (el) { el.focus(); if (val !== undefined) el.value = val; } }
+    if (settingsOpen) document.getElementById('interface-settings').showModal();
+    if (keep) document.getElementById(keep)?.focus({ preventScroll: true });
+    Modern.afterDraw(root, draw);
     document.title = G.title + (mode === 'host' ? ': host screen' : '');
     paintTimer();
   }
   function paintTimer() { const el = document.getElementById('k-timer'); if (!el || !deadline) return; const ms = deadline - Date.now(); el.textContent = clock(ms); el.classList.toggle('low', ms < 15000); }
   root.addEventListener('click', (e) => {
     const t = e.target.closest('button,[data-cmd]'); if (!t) return;
+    if (t.dataset.interface) {
+      modern = t.dataset.interface === 'modern'; Modern.savePreference(modern);
+      document.getElementById('interface-settings')?.close();
+      draw(); document.getElementById('m-settings-button')?.focus({ preventScroll: true }); return;
+    }
+    if (t.dataset.settings !== undefined) return document.getElementById('interface-settings').showModal();
+    if (t.dataset.modern !== undefined) return Modern.action(t, draw);
     if (t.dataset.base) { H.base = t.dataset.base; store.set('kit.base', H.base); return draw(); }
     if (t.dataset.cmd) { const extra = {}; if (t.dataset.pid) extra.pid = t.dataset.pid; if (t.dataset.sec !== undefined) extra.sec = +t.dataset.sec; return hostCmd(t.dataset.cmd, extra); }
     if (t.dataset.set) { const v = JSON.parse(t.dataset.val); if (G.onSet) G.onSet(S, draft, t.dataset.set, v); else draft[t.dataset.set] = v; return draw(); }
     if (t.dataset.step) { const k = t.dataset.step; draft[k] = Math.max(+t.dataset.min, Math.min(+t.dataset.max, (draft[k] || 0) + +t.dataset.d)); return draw(); }
     if (t.dataset.edit !== undefined) { editing = true; draftKey = ''; return draw(); }
     if (t.dataset.submit !== undefined) return act(G.sub ? G.sub(S, draft) : draft);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!modern || !S || S.phase === 'lobby' || document.querySelector('dialog[open]')) return;
+    if (e.key === 'Escape' && Modern.selected()) { e.preventDefault(); Modern.navigate('back', draw); }
+    if (e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.target.isContentEditable) return;
+    if (e.key === '/' || e.key === '?') { e.preventDefault(); Modern.navigate(e.key === '/' ? 'search' : 'guide', draw); }
   });
   root.addEventListener('submit', (e) => { if (e.target.id === 'k-join') { e.preventDefault(); join($('#k-code').value, $('#k-name').value); } });
   function register(g) { G = g; draw(); if (mode === 'host') hostBoot(); else playBoot(); tick = setInterval(paintTimer, 500); }

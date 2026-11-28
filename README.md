@@ -75,6 +75,27 @@ Players can expand the accounts, risk gauges, score breakdown, decision history 
 At the end of a game the host can download a CSV of every director's votes and the company's quarter-by-quarter figures.
 That is the source for the test-play statistics the Game Overview needs.
 
+## Experimental interface
+
+Classic is the default. Choose **Interface settings** on the host screen or a phone to try Modern or return to Classic.
+The setting is per browser and screen type. Switching keeps your room, seat and unsubmitted choices.
+You can also open `/host?ui=modern` directly. Phones join the same room and can choose their own interface.
+
+Run a separate preview on Windows from the experimental worktree. Use a fresh local data directory and port.
+
+```powershell
+$env:PORT = '3180'
+$env:DATA_DIR = Join-Path $PWD 'data/experimental'
+npm start
+```
+
+The stable checkpoint is tagged `stable-before-experimental-ui-v2` at `bfe1cc1`. To run that build, use the existing
+`main` worktree or check out the tag in a separate directory with
+`git worktree add --detach ../quorum-stable stable-before-experimental-ui-v2`. Continue using the same data directory
+when switching builds on a local server. The experimental view adds no saved fields or migration.
+
+See [the experimental changelog](CHANGELOG.md) for the design decisions and browser test instructions.
+
 ## Credits
 
 Game design and code by the team. Fonts: Big Shoulders Display and Barlow (SIL Open Font Licence).
