@@ -2,8 +2,8 @@
 
 ## Baseline
 
-The stable release is QUORUM 2.2 at `bfe1cc1`, tagged `stable-before-experimental-ui-v2`.
-The redesign is on `experimental-ui-v2`. Classic remains the default and the production host continues to run the stable release.
+The pre-redesign release is QUORUM 2.2 at `bfe1cc1`, tagged `stable-before-experimental-ui-v2`.
+The redesign was developed on `experimental-ui-v2` and is now available in production as an opt-in. Classic remains the default.
 
 ## Modern UI (Experimental)
 
@@ -17,8 +17,8 @@ The redesign is on `experimental-ui-v2`. Classic remains the default and the pro
 ## Compare or revert
 
 Choose **Classic UI** in **Interface settings** at any time, including during a vote. The same browser can return
-to Modern later. For a complete code rollback, run `main` or the stable tag. The preview uses a separate local
-data directory, and the stable production deployment has no dependency on the experimental branch.
+to Modern later. For a complete code rollback, deploy the build at `stable-before-experimental-ui-v2`. Both
+builds read the same production save format. The local preview has its own data directory.
 
 ## Verify the experiment
 

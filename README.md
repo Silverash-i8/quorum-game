@@ -89,8 +89,7 @@ $env:DATA_DIR = Join-Path $PWD 'data/experimental'
 npm start
 ```
 
-The stable checkpoint is tagged `stable-before-experimental-ui-v2` at `bfe1cc1`. To run that build, use the existing
-`main` worktree or check out the tag in a separate directory with
+The pre-redesign checkpoint is tagged `stable-before-experimental-ui-v2` at `bfe1cc1`. To run that build, check out the tag in a separate directory with
 `git worktree add --detach ../quorum-stable stable-before-experimental-ui-v2`. Continue using the same data directory
 when switching builds on a local server. The experimental view adds no saved fields or migration.
 
