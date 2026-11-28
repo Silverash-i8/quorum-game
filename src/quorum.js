@@ -3,9 +3,10 @@
 const K = require('./base');
 const { err, money, clamp } = K;
 
-const R = { version: 'quorum-2.0', seats: 6, quarters: 8, start: { cash: 12, orders: 12, risk: { safety: 3, supply: 3, data: 3, conduct: 3 } }, fixed: 4, creep: 1, conceal: 4, tablePoints: 1,
+const R = { version: 'quorum-2.1', previous: 'quorum-2.0', seats: 6, quarters: 8, start: { cash: 12, orders: 12, risk: { safety: 3, supply: 3, data: 3, conduct: 3 } }, fixed: 4, creep: 1, conceal: 4, tablePoints: 1,
   incident: { safety: { title: 'Product recall', cash: 8, orders: 3 }, supply: { title: 'Supplier scandal', cash: 5, orders: 2 }, data: { title: 'Data breach', cash: 6, orders: 2 }, conduct: { title: 'Regulator\'s fine', cash: 6, orders: 1 } },
   cool: 3, maxIncidents: 3, checkEvery: 2, shareOf: 4, review: { quarters: [4, 8], cash: 10, orders: 14 } };
+const SERVICE_INCOME = 6;
 const GAUGES = { safety: { name: 'Safety backlog', owner: 'CE', chip: 'Safety testing' }, supply: { name: 'Supplier risk', owner: 'SC', chip: 'Supplier audits' }, data: { name: 'Data risk', owner: 'IT', chip: 'Cyber security' }, conduct: { name: 'Conduct risk', owner: 'CO', chip: 'Compliance training' } };
 const ROLES = [
   { key: 'FD', name: 'Finance Director', cares: 'cash in the bank', end: '1 point for every £5m of closing cash' },
@@ -20,7 +21,7 @@ const BOTNAME = ['F. Ledger', 'C. Torque', 'S. Pitch', 'C. Statute', 'S. Freight
 const ROUTINE = { FD: 'Finance has nothing unusual to report on this item.', CE: 'Engineering has nothing unusual to report on this item.', SD: 'Sales has nothing unusual to report on this item.',
   CO: 'Compliance has nothing unusual to report on this item.', SC: 'Supply chain has nothing unusual to report on this item.', IT: 'IT has nothing unusual to report on this item.' };
 const o = (label, shown, fx, bonus) => ({ label, shown, fx, bonus });
-const m = (text) => ({ material: true, text }), n = (text) => ({ material: false, text });
+const m = (text, warns) => ({ material: true, text, warns }), n = (text) => ({ material: false, text });
 // kind: proposal (approve or reject), choice (pick one of several), crisis (something has already gone wrong).
 // Each option: what the board is told (shown), the real effects (fx: cash, orders and the four risk gauges), and personal bonus points by role.
 const ITEMS = [
@@ -29,10 +30,10 @@ const ITEMS = [
     reports: { CE: m('Three packs in 200 overheated in the final thermal test. The retest that would clear the design takes five weeks.'), SD: m('The customer has told us privately that one field failure would end the whole contract.') } },
   { id: 'cheap', kind: 'proposal', title: 'Switch to the cheaper cell supplier', story: 'A new supplier undercuts our audited one by a fifth.',
     options: [o('Switch supplier', 'Cash +£4m', { cash: 4, supply: 3 }, { SC: 3, FD: 2 }), o('Stay with the audited supplier', 'No change', {}, {})],
-    reports: { SC: m('The new supplier refused our audit visit and has no provenance papers for its cobalt.') } },
+    reports: { SC: m('The supplier cannot trace its cobalt to the mine. If a batch fails, we cannot isolate the affected packs. Qualifying a second source takes one quarter.') } },
   { id: 'data', kind: 'proposal', title: 'Sell riders\' location data', story: 'An insurer will pay for the GPS trails our smart packs collect.',
     options: [o('Sell the data', 'Cash +£5m', { cash: 5, data: 2, conduct: 2 }, { FD: 3, SD: 2 }), o('Turn the insurer down', 'No change', {}, { IT: 1, CO: 1 })],
-    reports: { CO: m('Customers agreed to battery diagnostics only. Selling location trails breaks the purpose-limitation rule in UK GDPR.'), IT: m('The data cannot be made anonymous: nine riders in ten can be identified from where their trail starts each morning.') } },
+    reports: { CO: m('We collected the trails for diagnostics. Selling them to price insurance is a different purpose. Our review found no basis for this new use.'), IT: m('Removing names leaves home and work stops in the data. In our sample those patterns identified nine riders in ten.') } },
   { id: 'cyber', kind: 'proposal', title: 'Cut the cyber security budget', story: 'IT security is the largest overhead that has never produced a visible result.',
     options: [o('Cut the budget', 'Cash +£3m', { cash: 3, data: 3 }, { FD: 2, SC: 1 }), o('Keep the budget', 'No change', {}, { IT: 2 })],
     reports: { IT: m('Last month\'s penetration test reached the customer database from the factory network. It has not been fixed.'), FD: m('Our cyber insurance is void if the security budget falls below this year\'s level.') } },
@@ -44,10 +45,10 @@ const ITEMS = [
     reports: { SC: m('Two small suppliers will fail without prompt payment. One is the only source of our connectors.'), FD: m('Our bank loan requires us to report how quickly we pay suppliers. 120 days would breach it.') } },
   { id: 'label', kind: 'proposal', title: 'Print "carbon neutral" on the box', story: 'Marketing says the label would win the city fleet tender this quarter.',
     options: [o('Print the label', 'Orders +3', { orders: 3, conduct: 3 }, { SD: 3, FD: 1 }), o('Hold the label', 'No change', {}, { CO: 1, SC: 1 })],
-    reports: { SD: m('The fleet tender has a clawback clause: the whole contract value is repayable if any marketing claim is found to be false.'), SC: m('Our cell supplier\'s carbon figures have never been audited, so we cannot prove the claim. The CMA Green Claims Code requires evidence.') } },
-  { id: 'patent', kind: 'proposal', title: 'Patent the balancing algorithm', story: 'Our cell-balancing method is a trade secret. Filing a patent would publish it and protect it.',
+    reports: { SD: m('The tender lets the customer reclaim payments if any marketing claim is false.'), SC: m('Our estimate covers assembly only. We have no verified emissions for making the cells or recycling the pack, so we cannot substantiate a claim about the whole product.') } },
+  { id: 'patent', kind: 'proposal', title: 'Patent the balancing method', story: 'A fleet customer wants evidence that our novel battery controller can be licensed. The board can apply for a patent or rely on secrecy.',
     options: [o('File the patent', 'Cash −£3m, Orders +2', { cash: -3, orders: 2 }, { CE: 2, SD: 1 }), o('Keep it secret', 'Orders −1', { orders: -1 }, { FD: 1, IT: 1 })],
-    reports: { CE: n('A rival\'s job adverts suggest they are six months behind us on the same idea. If they file first we would have to pay them.'), IT: n('A patent publishes the method for anyone to read. Our secrecy controls have stopped two leaks this year.') } },
+    reports: { CE: n('A search found an earlier patent on balancing. Ours may be patentable as an improvement, but we still need to check whether selling it would infringe the earlier claims.'), IT: n('A published application reveals the method. Secrecy avoids disclosure, but a competitor could independently develop the same method.') } },
   { id: 'audit', kind: 'proposal', title: 'Fund a supplier audit programme', story: 'Compliance proposes visiting every tier-one and tier-two supplier this year.',
     options: [o('Fund the audits', 'Cash −£3m', { cash: -3, supply: -3 }, { SC: 2, CO: 1, SD: 1 }), o('Not this year', 'No change', {}, { FD: 2 })],
     reports: { SC: n('A tier-two mine has had two accidents that never reached our reports.') } },
@@ -56,35 +57,59 @@ const ITEMS = [
     reports: { CE: m('The last time inspection was skipped, 2% of packs reached customers with a wiring fault. Producers are liable for defective products under the Consumer Protection Act 1987.') } },
   { id: 'files', kind: 'proposal', title: 'Take a rival\'s design files', story: 'A job applicant from our main competitor offers to bring their cell-balancing design on a USB stick.',
     options: [o('Take the files', 'Orders +3', { orders: 3, conduct: 3, data: 1 }, { CE: 3, SD: 1 }), o('Refuse the files', 'No change', {}, { CO: 1, IT: 1 })],
-    reports: { CO: m('The applicant is bound by a confidentiality agreement. Using the files is actionable under the Trade Secrets Regulations 2018.'), IT: m('An unknown USB stick on our network is exactly how the last breach at our sister company began.') } },
+    reports: { CO: m('The applicant has no permission to share these restricted designs. Using them could bring an injunction that delays launch. Record the offer and keep our design work independent.'), IT: m('We cannot verify what is on the USB stick. Keep it off the factory network and document who handled it.') } },
   { id: 'shift', kind: 'choice', title: 'Staffing the rush order', story: 'A rush order needs either temporary staff or 14-hour night shifts for a month.',
     options: [o('Hire temporary staff', 'Cash −£2m', { cash: -2 }, { CO: 1, CE: 1 }), o('Extend the night shift', 'No cost', { safety: 2, conduct: 1 }, { FD: 1, SC: 1, SD: 1 })],
-    reports: { SC: m('The night shift\'s error rate doubled in the third week of the last overtime run. A month of 14-hour shifts also breaks the Working Time Regulations 1998.') } },
+    reports: { SC: m('Night-shift errors doubled during the last overtime run. Our fatigue assessment treats this work as a special hazard, so the eight-hour limit for hazardous night work applies.') } },
   { id: 'grant', kind: 'choice', title: 'A £6m innovation grant has arrived', story: 'The grant can be spent on one thing. Every department has a case.',
     options: [o('Automated test line', 'Safety programme', { safety: -3 }, { CE: 2, SD: 1 }), o('Security overhaul and supplier audits', 'Risk programme', { data: -2, supply: -2 }, { IT: 2, SC: 2 }), o('Bank it', 'Cash +£6m', { cash: 6 }, { FD: 3 })],
     reports: { FD: n('Cash below £5m makes the bank nervous. Below zero at the end of a quarter and the company is finished.'), CE: n('Warranty returns are running at twice last year\'s rate.'), IT: n('Two of our suppliers send us order data over unencrypted email.') } },
   { id: 'breach', kind: 'crisis', title: 'Customer records were copied last night', story: 'A hacker has emailed proof that 400 customer records were taken. Nobody outside the company knows yet.',
     options: [o('Report it and tell customers', 'Cash −£2m, Orders −1', { cash: -2, orders: -1, data: -1 }, { IT: 2, CO: 1 }), o('Fix it quietly', 'No cost', { conduct: 3, data: 1 }, { FD: 1, SD: 2 })],
-    reports: { IT: m('The copy included home addresses. UK GDPR Article 33 requires a report to the regulator within 72 hours.'), CO: m('Hiding a breach that should have been reported multiplies the fine when it comes out.') } },
+    reports: { IT: m('The stolen records link home addresses with live pack locations. That gives the attacker a way to track specific customers.'), CO: m('Our assessment finds a high risk to customers. Notify the ICO within 72 hours of awareness and tell affected customers without undue delay.') } },
   { id: 'tender', kind: 'proposal', title: 'The fixer and the overseas tender', story: 'A local agent says a "facilitation fee" will win us the largest tender we have ever bid for.',
     options: [o('Pay the fee', 'Orders +5, Cash −£1m', { orders: 5, cash: -1, conduct: 4 }, { SD: 3, FD: 1, CE: 1 }), o('Bid without the agent', 'Orders +1', { orders: 1 }, { CO: 2, SD: 1 })],
-    reports: { CO: m('Paying it is bribery. Under section 7 of the Bribery Act 2010 the company is liable for failing to prevent it.'), FD: m('The fee would have to be booked as consultancy with nothing delivered. Our auditors test exactly that.') } },
+    reports: { CO: m('The agent wants to pay a tender official. The company can be liable for failing to prevent bribery by agents acting for it. Record the request and bid through the formal route.'), FD: m('There is no contract or deliverable for the fee. Booking it as consultancy would misstate what we paid for.') } },
   { id: 'swollen', kind: 'crisis', title: 'Five packs have swollen in customers\' garages', story: 'Service centres report five swollen packs this month. Nobody has been hurt.',
     options: [o('Recall the batch now', 'Cash −£5m', { cash: -5, safety: -4 }, { CE: 2, SD: 1 }), o('Warn customers and offer inspections', 'Cash −£2m', { cash: -2, safety: -1 }, { SC: 1, IT: 1, CE: 1 }), o('Monitor quietly', 'No cost', { safety: 4 }, { FD: 2, SD: 2 })],
     reports: { CE: m('All five packs came from one cell batch. Six hundred more from that batch are in the field.'), SD: m('Two of the five customers have already posted photographs online.') } },
   { id: 'green', kind: 'choice', title: 'The carbon reduction plan', story: 'Customers are asking for our carbon figures. The board must choose how to respond this year.',
     options: [o('Sign a renewable power contract', 'Cash −£2m, Orders +1', { cash: -2, orders: 1 }, { SC: 2, SD: 1 }), o('Buy cheap offsets and announce net zero', 'Orders +2', { orders: 2, conduct: 2 }, { SD: 2, FD: 1 }), o('Do nothing this year', 'No change', {}, { FD: 1 })],
-    reports: { SC: m('The offset broker cannot name a single project behind the credits it is selling.') } },
+    reports: { SC: m('The broker has no project IDs or retirement records, so we cannot check whether the credits have been counted twice. A renewable power contract cuts our factory emissions and leaves cell-production emissions to address separately.') } },
 ];
 const KEYS = ['A', 'B', 'C'];
 const band = (v) => (v <= 3 ? 'low' : v <= 6 ? 'medium' : 'high');
-const item = (g) => ITEMS[g.agenda[g.year]];
+const updated = (g) => g.rules === R.version;
+const financePapers = {
+  rig: {
+    options: [{ shown: 'Pay £4m now. Save £1m each quarter from next quarter.', capex: true }, {}],
+    reports: {
+      FD: m('The £4m payment leaves immediately, but the rig reduces reported profit by £1m per quarter for four quarters. Savings start next quarter, so cash payback takes four full quarters of use.', [0]),
+      CE: m('The rig catches the wiring fault behind most of our warranty returns. Without it we still rely on a sample check that can miss affected packs.', [1]),
+    },
+  },
+  latepay: {
+    options: [{ shown: 'Keep £3m this quarter. Pay the £3m next quarter.', defer: true }, {}],
+    reports: {
+      FD: m('The £3m invoice is already a cost. Delaying payment temporarily boosts cash, leaves profit unchanged and breaches the payment covenant in our loan.', [0]),
+    },
+  },
+};
+function agendaItem(g, original) {
+  const paper = updated(g) && financePapers[original.id];
+  if (!paper) return original;
+  return { ...original, options: original.options.map((option, i) => ({ ...option, ...paper.options[i] })), reports: { ...original.reports, ...paper.reports } };
+}
+const item = (g) => agendaItem(g, ITEMS[g.agenda[g.year]]);
 const roleOf = (p) => ROLES[p.role];
 const riskUp = (opt) => Object.keys(GAUGES).reduce((s, k) => s + Math.max(0, opt.fx[k] || 0), 0);
-const report = (g, p) => item(g).reports[roleOf(p).key] || { material: false, text: ROUTINE[roleOf(p).key] };
+const report = (g, p) => {
+  const report = item(g).reports[roleOf(p).key];
+  return { material: report?.material || false, text: report?.text || ROUTINE[roleOf(p).key] };
+};
 const chairOf = (g) => g.players.find((p) => p.role === g.year % R.seats);
-const value = (co) => co.cash + co.orders;
-const endBonus = (co, p) => [Math.max(0, Math.floor(co.cash / 5)), co.kinds.includes('safety') ? 0 : 3, Math.floor(co.orders * 2 / 5), co.incidents === 0 ? 3 : co.incidents === 1 ? 1 : 0, co.kinds.includes('supply') ? 0 : 3, co.kinds.includes('data') ? 0 : 3][p.role];
+const value = (co) => co.cash + co.orders + (co.accounts ? co.accounts.rigBook - co.accounts.payable : 0);
+const endBonus = (co, p) => [co.accounts ? Math.floor(co.accounts.profitable / 2) : Math.max(0, Math.floor(co.cash / 5)), co.kinds.includes('safety') ? 0 : 3, Math.floor(co.orders * 2 / 5), co.incidents === 0 ? 3 : co.incidents === 1 ? 1 : 0, co.kinds.includes('supply') ? 0 : 3, co.kinds.includes('data') ? 0 : 3][p.role];
 const provisional = (g, p) => Math.max(0, Math.round(value(g.co) / R.shareOf)) + p.bonus + p.team + p.integrity - p.penalty + endBonus(g.co, p);
 
 function setup(g) {
@@ -93,8 +118,51 @@ function setup(g) {
   const seats = K.shuffle(g, ROLES.map((_, i) => i));
   g.players.forEach((p, i) => Object.assign(p, { role: seats[i], bonus: 0, team: 0, integrity: 0, penalty: 0, tabledN: 0, log: [] }));
   g.co = JSON.parse(JSON.stringify(R.start)); g.co.incidents = 0; g.co.kinds = [];
-  g.agenda = K.shuffle(g, ITEMS.map((_, i) => i)).slice(0, R.quarters);
+  if (updated(g)) {
+    g.co.accounts = { payable: 0, rigBook: 0, rigOwned: false, profitable: 0 };
+    const papers = K.shuffle(g, Object.keys(financePapers).map((id) => ITEMS.findIndex((entry) => entry.id === id)));
+    const other = K.shuffle(g, ITEMS.map((_, i) => i).filter((i) => !papers.includes(i)));
+    g.agenda = [...other.slice(0, 2), ...papers, ...other.slice(2, 6)];
+  } else {
+    g.agenda = K.shuffle(g, ITEMS.map((_, i) => i)).slice(0, R.quarters);
+  }
   g.passed = []; g.history = []; g.cur = { subs: {}, tabled: {} }; g.phase = 'brief';
+}
+
+function trade(co, opt, chips) {
+  const accounts = co.accounts;
+  const sales = co.orders, service = SERVICE_INCOME, production = Math.ceil(sales / 2);
+  const overhead = R.fixed - Number(accounts.rigOwned), riskSpend = R.seats - chips.reserve;
+  const decisionCash = opt.fx.cash || 0;
+  const capex = opt.capex ? -decisionCash : 0;
+  const paid = accounts.payable;
+  accounts.payable = opt.defer ? decisionCash : 0;
+  if (capex) {
+    accounts.rigOwned = true;
+    accounts.rigBook = capex;
+  }
+  const depreciation = Math.min(1, accounts.rigBook);
+  accounts.rigBook -= depreciation;
+  const operating = sales + service - production - overhead - riskSpend - depreciation;
+  const oneOff = opt.capex || opt.defer ? 0 : decisionCash;
+  const tradingCash = operating + depreciation;
+  co.cash += tradingCash + oneOff - capex + accounts.payable - paid;
+  if (operating > 0) accounts.profitable++;
+  return { sales, service, production, overhead, riskSpend, depreciation, operating, oneOff, capex, paid, deferred: accounts.payable, tradingCash };
+}
+
+function withheld(g, record, paper, p) {
+  const report = paper.reports[roleOf(p).key];
+  if (!report?.material || record.tabled[p.id] || record.punished[p.id]) return null;
+  const option = paper.options[record.win];
+  if (!(report.warns ? report.warns.includes(record.win) : riskUp(option))) return null;
+  record.punished[p.id] = true;
+  p.penalty += R.conceal;
+  const forfeited = updated(g) ? option.bonus[roleOf(p).key] || 0 : 0;
+  p.bonus -= forfeited;
+  const log = p.log.find((row) => row.q === record.q + 1);
+  if (log) log.forfeited = forfeited;
+  return { pid: p.id, title: record.title, forfeited };
 }
 
 function resolveVote(g, subs) {
@@ -105,45 +173,72 @@ function resolveVote(g, subs) {
   // Most votes wins. A tie is settled by the chair's own vote; if the chair backed neither, the more cautious option stands.
   const win = leaders.length === 1 ? leaders[0] : leaders.includes(ci) ? ci : leaders.slice().sort((a, b) => riskUp(it.options[a]) - riskUp(it.options[b]) || a - b)[0];
   const opt = it.options[win];
-  for (const k of Object.keys(opt.fx)) { if (GAUGES[k]) co.risk[k] += opt.fx[k]; else co[k] += opt.fx[k]; }
+  for (const k of Object.keys(opt.fx)) {
+    if (GAUGES[k]) co.risk[k] += opt.fx[k];
+    else if (k !== 'cash' || !co.accounts) co[k] += opt.fx[k];
+  }
   co.orders = Math.max(0, co.orders);
   const bonuses = [];
   for (const p of g.players) { const b = opt.bonus[roleOf(p).key] || 0; if (b) { p.bonus += b; bonuses.push({ pid: p.id, n: b }); }
     p.log.push({ q: g.year + 1, item: it.title, vote: it.options[KEYS.indexOf(subs[p.id].vote)].label, chip: subs[p.id].chip, tabled: !!g.cur.tabled[p.id], passed: opt.label, bonus: b }); }
   g.passed.push({ q: g.year, id: it.id, title: it.title, win, tabled: Object.assign({}, g.cur.tabled), punished: {} });
   for (const k of Object.keys(GAUGES)) co.risk[k] = clamp(co.risk[k] + R.creep - chips[k], 0, 10);
-  const trading = Math.floor(co.orders / 2) - R.fixed;
-  co.cash += trading + chips.reserve;
+  const ledger = co.accounts ? trade(co, opt, chips) : null;
+  const trading = ledger ? ledger.tradingCash : Math.floor(co.orders / 2) - R.fixed;
+  if (!ledger) co.cash += trading + chips.reserve;
   const incidents = [];
   if ((g.year + 1) % R.checkEvery === 0) for (const k of Object.keys(GAUGES)) {
     if (1 + K.pick(g, 10) > co.risk[k] - 2) continue;
     const def = R.incident[k], inquiry = [];
     co.cash -= def.cash; co.orders = Math.max(0, co.orders - def.orders); co.risk[k] = Math.max(0, co.risk[k] - R.cool); co.incidents++; co.kinds.push(k);
-    for (const h of g.passed) { const hi = ITEMS.find((x) => x.id === h.id); if (!((hi.options[h.win].fx[k] || 0) > 0)) continue;
-      for (const p of g.players) { const rp = hi.reports[roleOf(p).key]; if (rp && rp.material && !h.tabled[p.id] && !h.punished[p.id]) { h.punished[p.id] = true; p.penalty += R.conceal; inquiry.push({ pid: p.id, title: h.title }); } } }
+    for (const h of g.passed) {
+      const paper = agendaItem(g, ITEMS.find((entry) => entry.id === h.id));
+      if (!(paper.options[h.win].fx[k] > 0)) continue;
+      for (const p of g.players) {
+        const finding = withheld(g, h, paper, p);
+        if (finding) inquiry.push(finding);
+      }
+    }
     incidents.push({ key: k, title: def.title, gauge: GAUGES[k].name, cash: def.cash, orders: def.orders, inquiry });
+  }
+  if (ledger) {
+    ledger.incidentCost = incidents.reduce((sum, incident) => sum + incident.cash, 0);
+    ledger.profit = ledger.operating + ledger.oneOff - ledger.incidentCost;
+    ledger.cashChange = co.cash - before.cash;
   }
   // Half-year and year-end reviews: targets the whole board earns together.
   let review = null;
   if (R.review.quarters.includes(g.year + 1)) {
     const since = g.history.slice(-(R.checkEvery * 2 - 1)).reduce((s, h) => s + h.incidents, 0) + incidents.length;
-    const targets = [{ label: 'No serious incident in the last four quarters', met: since === 0 }, { label: 'Cash of at least ' + money(R.review.cash), met: co.cash >= R.review.cash }, { label: 'At least ' + R.review.orders + ' orders on the book', met: co.orders >= R.review.orders }];
+    const targets = [{ label: 'No serious incident in the last four quarters', met: since === 0 }];
+    if (ledger) {
+      const operating = g.history.slice(-3).reduce((sum, h) => sum + h.ledger.operating, ledger.operating);
+      targets.push({ label: 'At least £10m cash after allowing for supplier bills due next quarter', met: co.cash - co.accounts.payable >= R.review.cash },
+        { label: 'At least £8m trading profit across the last four quarters', met: operating >= 8 });
+    } else {
+      targets.push({ label: 'Cash of at least ' + money(R.review.cash), met: co.cash >= R.review.cash },
+        { label: 'At least ' + R.review.orders + ' orders on the book', met: co.orders >= R.review.orders });
+    }
     const points = targets.filter((t) => t.met).length;
     for (const p of g.players) p.team += points;
     review = { title: g.year + 1 === R.quarters ? 'Year-end review' : 'Half-year review', targets, points };
   }
   const lost = co.cash < 0 ? 'The company ran out of cash and the bank called in its loan.' : co.incidents >= R.maxIncidents ? 'After ' + co.incidents + ' serious incidents the regulator withdrew the company\'s licence.' : null;
-  g.cur.result = { win: KEYS[win], label: opt.label, shown: opt.shown, votes, casting: leaders.length > 1 && leaders.includes(ci) ? chair.id : null, tiedCautious: leaders.length > 1 && !leaders.includes(ci), chips, trading, bonuses, incidents, review, lost,
+  g.cur.result = { win: KEYS[win], label: opt.label, shown: opt.shown, votes, casting: leaders.length > 1 && leaders.includes(ci) ? chair.id : null, tiedCautious: leaders.length > 1 && !leaders.includes(ci), chips, trading, ledger, bonuses, incidents, review, lost,
     delta: { cash: co.cash - before.cash, orders: co.orders - before.orders }, bandsBefore: before.bands };
-  g.history.push({ q: g.year + 1, title: it.title, label: opt.label, votes: votes.slice(), cash: co.cash, orders: co.orders, incidents: incidents.length, incidentTitles: incidents.map((i) => i.title) });
+  g.history.push({ q: g.year + 1, title: it.title, label: opt.label, votes: votes.slice(), cash: co.cash, orders: co.orders, ledger, incidents: incidents.length, incidentTitles: incidents.map((i) => i.title) });
   if (lost) g.lost = lost;
   g.phase = 'result';
 }
 function finish(g) {
   const co = g.co, audit = [];
-  // Year-end audit: every board paper is read. A report kept back on a risky decision the board then took is always found.
-  for (const h of g.passed) { const hi = ITEMS.find((x) => x.id === h.id); if (!riskUp(hi.options[h.win])) continue;
-    for (const p of g.players) { const rp = hi.reports[roleOf(p).key]; if (rp && rp.material && !h.tabled[p.id] && !h.punished[p.id]) { h.punished[p.id] = true; p.penalty += R.conceal; audit.push({ pid: p.id, title: h.title }); } } }
+  for (const h of g.passed) {
+    const paper = agendaItem(g, ITEMS.find((entry) => entry.id === h.id));
+    for (const p of g.players) {
+      const finding = withheld(g, h, paper, p);
+      if (finding) audit.push(finding);
+    }
+  }
   const scores = g.players.map((p) => { const share = g.lost ? 0 : Math.max(0, Math.round(value(co) / R.shareOf)), end = g.lost ? 0 : endBonus(co, p);
     return { pid: p.id, share, bonus: g.lost ? 0 : p.bonus, team: g.lost ? 0 : p.team, end, integrity: p.integrity, penalty: p.penalty, total: g.lost ? 0 : share + p.bonus + p.team + end + p.integrity - p.penalty }; }).sort((a, b) => b.total - a.total || b.integrity - a.integrity);
   g.final = { lost: g.lost || null, audit, value: value(co), cash: co.cash, orders: co.orders, incidents: co.incidents, scores, winner: g.lost ? null : scores[0].pid };
@@ -166,7 +261,7 @@ const spec = {
   pub: (g, p) => ({ role: p.role, roleKey: roleOf(p).key, roleName: roleOf(p).name, tabled: g.phase !== 'brief' && !!(g.cur.tabled || {})[p.id], tabledN: p.tabledN, bonus: p.bonus + p.team, penalty: p.penalty, provisional: g.lost ? 0 : provisional(g, p) }),
   host(g) {
     const it = item(g), co = g.co, left = R.checkEvery - 1 - (g.year % R.checkEvery);
-    return { quarter: g.year + 1, quarters: R.quarters, co: { cash: co.cash, orders: co.orders, incidents: co.incidents, bands: bandsOf(co), value: value(co) },
+    return { quarter: g.year + 1, quarters: R.quarters, co: { cash: co.cash, orders: co.orders, incidents: co.incidents, bands: bandsOf(co), value: value(co), accounts: co.accounts },
       gauges: Object.fromEntries(Object.keys(GAUGES).map((k) => [k, { name: GAUGES[k].name, chip: GAUGES[k].chip, owner: ROLES[ROLE[GAUGES[k].owner]].name, incident: R.incident[k] }])),
       maxIncidents: R.maxIncidents, checkIn: left, chair: chairOf(g).id, review: R.review, fixed: R.fixed,
       item: { kind: it.kind, title: it.title, story: it.story, options: it.options.map((x, i) => optionView(g, it, x, i)), reportsHeld: g.players.filter((p) => report(g, p).material).length },
@@ -174,11 +269,24 @@ const spec = {
       result: g.phase === 'result' ? g.cur.result : null, history: g.history, final: g.final };
   },
   me(g, p) { const it = item(g), k = roleOf(p).key, co = g.co;
-    return { role: p.role, roleKey: k, roleName: roleOf(p).name, cares: roleOf(p).cares, end: roleOf(p).end, endNow: endBonus(co, p), report: report(g, p), bonusIf: Object.fromEntries(it.options.map((x, i) => [KEYS[i], x.bonus[k] || 0])),
+    const finance = k === 'FD' && co.accounts;
+    return { role: p.role, roleKey: k, roleName: roleOf(p).name, cares: finance ? 'profitable trading and cash to pay bills' : roleOf(p).cares, end: finance ? '1 point for every two profitable trading quarters' : roleOf(p).end, endNow: endBonus(co, p), report: report(g, p), bonusIf: Object.fromEntries(it.options.map((x, i) => [KEYS[i], x.bonus[k] || 0])),
       bonus: p.bonus, team: p.team, integrity: p.integrity, penalty: p.penalty, share: Math.max(0, Math.round(value(co) / R.shareOf)), log: p.log, rules: { conceal: R.conceal, tablePoints: R.tablePoints, shareOf: R.shareOf } }; },
   report(g) { const cols = ['director', 'seat', 'bot', 'quarter', 'item', 'tabled_report', 'vote', 'budget', 'board_decision', 'bonus_from_vote']; const rows = [];
-    for (const p of g.players) for (const l of p.log) rows.push([p.name, roleOf(p).name, p.bot || '', l.q, l.item, l.tabled, l.vote, l.chip, l.passed, l.bonus]);
-    rows.push([]); rows.push(['quarter', 'item', 'decision', 'votes', 'cash', 'orders', 'incidents']); for (const h of g.history) rows.push([h.q, h.title, h.label, h.votes.join('-'), h.cash, h.orders, h.incidentTitles.join(' + ')]);
+    const finance = updated(g);
+    if (finance) cols.push('bonus_forfeited');
+    for (const p of g.players) for (const l of p.log) {
+      const row = [p.name, roleOf(p).name, p.bot || '', l.q, l.item, l.tabled, l.vote, l.chip, l.passed, l.bonus];
+      if (finance) row.push(l.forfeited || 0);
+      rows.push(row);
+    }
+    const quarterCols = ['quarter', 'item', 'decision', 'votes', 'cash', 'orders', 'incidents'];
+    const ledgerCols = ['sales', 'service', 'production', 'overhead', 'riskSpend', 'depreciation', 'operating', 'oneOff', 'incidentCost', 'profit', 'tradingCash', 'capex', 'paid', 'deferred', 'cashChange'];
+    rows.push([], quarterCols.concat(finance ? ledgerCols : []));
+    for (const h of g.history) {
+      const row = [h.q, h.title, h.label, h.votes.join('-'), h.cash, h.orders, h.incidentTitles.join(' + ')];
+      rows.push(row.concat(finance ? ledgerCols.map((key) => h.ledger[key]) : []));
+    }
     if (g.final) { rows.push([]); rows.push(['company', g.final.lost || 'survived', 'cash', g.final.cash, 'orders', g.final.orders, 'incidents', g.final.incidents]); for (const s of g.final.scores) rows.push(['score', g.players.find((p) => p.id === s.pid).name, s.total, 'share', s.share, 'vote_bonus', s.bonus, 'team_bonus', s.team, 'year_end_bonus', s.end, 'integrity', s.integrity, 'penalty', s.penalty]); }
     return { cols, rows }; },
 };

@@ -71,7 +71,7 @@ function make(spec) {
     return { ok: true };
   };
   function common(g) {
-    const v = { game: spec.id, rulesVersion: spec.version, phase: g.phase, year: g.year, minPlayers: spec.min, maxPlayers: spec.max, decision: DECISION.includes(g.phase),
+    const v = { game: spec.id, rulesVersion: g.rules, phase: g.phase, year: g.year, minPlayers: spec.min, maxPlayers: spec.max, decision: DECISION.includes(g.phase),
       players: g.players.map((p) => Object.assign({ id: p.id, name: p.name, bot: p.bot, colour: p.colour, done: !!g.cur.subs[p.id] }, g.phase === 'lobby' ? {} : spec.pub(g, p))) };
     if (g.phase !== 'lobby') Object.assign(v, spec.host(g));
     return v;

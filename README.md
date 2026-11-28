@@ -47,10 +47,12 @@ Open the address on the laptop, press **Host a game**, and let players scan the 
 3. **Result.** Most votes wins; the chair settles a tie. The screen shows what changed, who earned a bonus, and any incident.
 
 Risk gauges rise every quarter and when the board takes risks. Incidents are checked every second quarter. After quarters 4 and 8 a
-board review pays every director for shared targets. A year-end audit finds every report that was hidden on a risky decision.
+board review rewards incident-free trading, enough cash to cover upcoming supplier bills, and profitable operations. If the board
+takes an option covered by a withheld warning, an inquiry or the year-end audit deducts four points and claws back that decision's bonus.
 
-Every phone always shows the company's cash, orders, value, incidents and four risk gauges, your score broken down line by line,
-the whole board's scores, the decisions so far, and a short guide to the rules.
+The accounts show profit and cash flow separately. Buying the test rig uses cash immediately, spreads the cost through depreciation,
+and cuts fixed costs in later quarters. Delaying a supplier bill improves cash for one quarter and leaves a payment due next quarter.
+Players can expand the accounts, risk gauges, score breakdown, decision history and rules on their phones.
 
 ## What is in the folder
 
@@ -66,7 +68,7 @@ the whole board's scores, the decisions so far, and a short guide to the rules.
 
 ## Checks
 
-    npm test              # 18 tests: rules, 400 bot games, junk input, privacy, server, and the hosted set-up with two server copies
+    npm test              # Rules, accounts, scoring, privacy, server, and hosted play across two server copies
     node test/sim.js 800  # balance: honest boards, bonus-hunting boards, mixed boards
     python3 test/e2e.py   # a full game through real browsers (needs Playwright for Python)
 

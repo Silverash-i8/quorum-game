@@ -106,6 +106,51 @@ test('hiding a report that matters is always found by the year-end audit', () =>
   for (const p of g.players) E.submit(g, p.id, { vote: 'A', chip: 'safety' });
   let guard = 0; while (g.phase !== 'final' && guard++ < 100) { if (E.DECISION.includes(g.phase)) { const it = ITEMS[g.agenda[g.year]]; for (const p of g.players) E.submit(g, p.id, g.phase === 'brief' ? { table: true } : { vote: KEYS[it.options.findIndex((o) => !Object.keys(GAUGES).some((x) => (o.fx[x] || 0) > 0))], chip: 'safety' }); } else E.advance(g); }
   assert.equal(ce.penalty, E.R.conceal); assert.equal(sd.penalty, 0);
+  assert.equal(ce.log[0].forfeited, 2);
+  assert.equal(ce.bonus, ce.log.reduce((sum, row) => sum + row.bonus - (row.forfeited || 0), 0));
+  assert.equal(sd.log[0].forfeited, undefined);
+});
+
+test('the accounts reconcile profit and cash through a rig investment and delayed supplier payment', () => {
+  const g = board(6);
+  assert.deepEqual(g.agenda.slice(2, 4).map((i) => ITEMS[i].id).sort(), ['latepay', 'rig']);
+  const quarter = (id, vote, chip = 'safety') => {
+    setItem(g, id);
+    const opening = g.co.cash;
+    for (const p of g.players) E.submit(g, p.id, { table: true });
+    for (const [i, p] of g.players.entries()) E.submit(g, p.id, { vote, chip: typeof chip === 'function' ? chip(i) : chip });
+    const l = E.hostView(g).result.ledger;
+    assert.equal(l.profit, l.sales + l.service - l.production - l.overhead - l.riskSpend - l.depreciation + l.oneOff - l.incidentCost);
+    assert.equal(l.cashChange, l.tradingCash + l.oneOff - l.capex + l.deferred - l.paid - l.incidentCost);
+    assert.equal(g.co.cash, opening + l.cashChange);
+    E.advance(g);
+    return l;
+  };
+  const rig = quarter('rig', 'A');
+  assert.deepEqual([rig.capex, rig.depreciation, rig.profit, rig.cashChange, g.co.accounts.rigBook], [4, 1, 1, -2, 3]);
+  const defer = quarter('latepay', 'A', (i) => i < 4 ? 'supply' : 'conduct');
+  assert.deepEqual([defer.overhead, defer.deferred, defer.oneOff, defer.paid, g.co.accounts.payable], [3, 3, 0, 0, 3]);
+  assert.equal(defer.cashChange - defer.profit, 4);
+  const pay = quarter('cheap', 'B');
+  assert.deepEqual([pay.paid, pay.deferred, pay.cashChange - pay.profit, g.co.accounts.payable], [3, 0, -2, 0]);
+  assert.ok(E.report(g).rows.some((row) => row.includes('profit') && row.includes('cashChange')));
+});
+
+test('existing rooms keep their original accounts and scoring', () => {
+  let g = E.newGame(3);
+  g.rules = E.R.previous;
+  for (let i = 0; i < 6; i++) E.addPlayer(g, { name: 'D' + i });
+  E.start(g);
+  setItem(g, 'rig');
+  g = JSON.parse(JSON.stringify(g));
+  const finance = seat(g, 'FD');
+  assert.equal(E.playerView(g, finance.id).me.report.material, false);
+  for (const p of g.players) E.submit(g, p.id, { table: false });
+  for (const p of g.players) E.submit(g, p.id, { vote: 'A', chip: 'safety' });
+  assert.equal(E.hostView(g).rulesVersion, E.R.previous);
+  assert.equal(g.co.cash, 10);
+  assert.equal(g.cur.result.ledger, null);
+  assert.equal(E.playerView(g, finance.id).me.endNow, 2);
 });
 
 test('the board reviews pay every director the same', () => {

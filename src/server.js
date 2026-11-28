@@ -196,7 +196,7 @@ function create(opts) {
 }
 
 if (require.main === module) {
-  const app = create(), restored = app.store.load((r) => GAMES[r.game] && r.g.rules === GAMES[r.game].E.R.version);
+  const app = create(), restored = app.store.load((r) => GAMES[r.game] && [eng(r).R.version, eng(r).R.previous].includes(r.g.rules));
   if (restored) console.log('Restored ' + restored + ' game(s) from disk.');
   app.server.listen(app.PORT, '0.0.0.0', () => {
     console.log('\nQUORUM is running. Games are kept in ' + (app.store.kind === 'redis' ? 'the hosted database.' : 'this computer\'s memory and saved to disk.') + '\n');

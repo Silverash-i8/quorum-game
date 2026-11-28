@@ -25,6 +25,14 @@ try:
         host.wait_for_function("document.querySelectorAll('.seat').length === 2"); host.screenshot(path=os.path.join(shots, 'host-lobby.png'))
         host.click('[data-cmd=start]'); host.wait_for_selector('.stage')
         assert host.locator('.co-row').count() == 6, 'six seats on the board'
+        for ph in phones:
+            ph.wait_for_selector('text=Your private report')
+            assert ph.locator('#brief-options').count() and not ph.locator('#brief-options[open]').count()
+            assert ph.locator('#company-stats').count() and not ph.locator('#company-stats[open]').count()
+            ph.click('#brief-options summary')
+            assert ph.locator('#brief-options[open] .k-opt').count() >= 2
+            ph.click('#brief-options summary')
+            assert ph.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'phone page overflows'
         seen = set(); steps = 0
         def snap(tag):
             if tag in seen: return
@@ -46,11 +54,15 @@ try:
                 assert ph.locator('text=The company').count() and ph.locator('text=Your score so far').count() and ph.locator('text=The board').count()
                 ph.click('[data-submit]'); time.sleep(0.12); assert not ph.locator('.p-foot .error').count(); acted = True
             if not acted and host.locator('[data-cmd=continue]').count():
-                if host.locator('.k-big').count(): snap('result')
+                if host.locator('.k-big').count():
+                    host.locator('#quarter-accounts summary').click()
+                    assert host.locator('#quarter-accounts[open] h3').all_text_contents() == ['Profit', 'Cash flow']
+                    host.locator('#quarter-accounts summary').click()
+                    snap('result')
                 host.click('[data-cmd=continue]')
         assert host.locator('[data-cmd=new]').count(), f'did not reach the end in {steps} steps'
         time.sleep(0.3); host.screenshot(path=os.path.join(shots, 'host-final.png'), full_page=True); phones[0].screenshot(path=os.path.join(shots, 'phone-final.png'), full_page=True)
-        csv = urllib.request.urlopen(base + host.locator('a[href*="report.csv"]').get_attribute('href')).read().decode(); assert 'Abdulrahman' in csv and csv.count('\n') > 20
+        csv = urllib.request.urlopen(base + host.locator('a[href*="report.csv"]').get_attribute('href')).read().decode(); assert 'Abdulrahman' in csv and 'cashChange' in csv and csv.count('\n') > 20
         phones[0].reload(); phones[0].wait_for_selector('.p-head'); assert 'Abdulrahman' in phones[0].locator('.p-head').inner_text()
         phones[0].click('#guide summary'); time.sleep(0.1); assert phones[0].locator('#guide[open]').count() == 1
         print(f'finished in {steps} steps; screens: {sorted(seen)}; headline: ' + host.locator('.k-big').inner_text())
